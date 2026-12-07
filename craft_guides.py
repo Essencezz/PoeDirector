@@ -90,7 +90,7 @@ def has_patch(text, patch):
     return any(value == patch or value.startswith(patch + ".") for value in PATCH.findall(text))
 
 
-def guide_urls(html, patch):
+def guide_catalog(html, patch):
     found = {}
     for href, label in GuideHTML(html).anchors:
         url = urlsplit(urljoin(INDEX, href))
@@ -99,8 +99,12 @@ def guide_urls(html, patch):
             if versions and not has_patch(label, patch):
                 continue
             found.setdefault(url._replace(query="", fragment="").geturl(),
-                             (not has_patch(label, patch), "end game" not in label.casefold()))
-    return sorted(found, key=found.get)
+                             (label, not has_patch(label, patch), "end game" not in label.casefold()))
+    return [(label, url) for url, (label, _, _) in sorted(found.items(), key=lambda entry: entry[1][1:])]
+
+
+def guide_urls(html, patch):
+    return [url for _, url in guide_catalog(html, patch)]
 
 
 def parse_guide(html, url, patch):
@@ -171,6 +175,26 @@ def read_mobalytics(url, read):
         else:
             message = "Калькулятору не удалось установить подключение к Mobalytics."
         raise ValueError(message) from exc
+
+
+def search_guides(db, league, patch, query, read=public_html):
+    words = re.findall(r"\w+", query.casefold())
+    if not words:
+        raise ValueError("Введи название гайда, билд или имя автора, если оно есть в названии.")
+    saved_patch, _, references = saved_guides(db, league, patch)
+    candidates = [(ref.name, ref.url) for ref in references] if saved_patch == patch else []
+    warning = ""
+    try:
+        candidates.extend(guide_catalog(read_mobalytics(INDEX, read), patch))
+    except ValueError as exc:
+        warning = str(exc)
+    matches = {}
+    for title, url in candidates:
+        if all(word in title.casefold() for word in words):
+            matches.setdefault(url.rstrip("/"), title)
+    phrase = " ".join(words)
+    return [(title, url) for url, title in sorted(matches.items(),
+             key=lambda entry: (phrase not in entry[1].casefold(), entry[1].casefold()))][:10], warning
 
 
 def refresh_guides(db, league, patch, read=public_html):

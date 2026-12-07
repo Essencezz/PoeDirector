@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from hashlib import sha256
 from html import escape
+from urllib.parse import urlencode
 
 import altair as alt
 import streamlit as st
@@ -22,7 +23,7 @@ from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABEL
                              parse_item, pool_options, roll_pool)
 from craft_value import build_targets, matching_references, reachable_targets, recommend_action, step_value
 from craft_guides import (PATCH, GuideAccessDenied, add_guide_by_url, add_guide_from_text,
-                          patch_for_league, refresh_guides, saved_guides)
+                          patch_for_league, refresh_guides, saved_guides, search_guides)
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1269,6 +1270,35 @@ def show_craft_calculator(db, league):
     with st.form("craft_guide_url"):
         address = st.text_input("Ссылка на гайд Mobalytics")
         add_guide = st.form_submit_button("Добавить гайд", disabled=not PATCH.fullmatch(patch))
+    with st.expander("Найти гайд по названию"):
+        with st.form("craft_guide_search"):
+            query = st.text_input("Название гайда или билда")
+            search = st.form_submit_button("Найти на Mobalytics", disabled=not PATCH.fullmatch(patch))
+        search_key = f"craft-guide-search-{league}-{patch}"
+        if search:
+            st.session_state.pop(search_key, None)
+            with st.spinner("Ищем гайд в каталоге"):
+                try:
+                    results, warning = search_guides(db, league, patch, query)
+                except ValueError as exc:
+                    st.warning(str(exc))
+                else:
+                    st.session_state[search_key] = query.strip(), results, warning
+        if saved_search := st.session_state.get(search_key):
+            term, results, warning = saved_search
+            if warning:
+                st.caption(warning)
+            if results:
+                chosen = st.selectbox("Найденные гайды", results, format_func=lambda entry: entry[0],
+                                      key=f"{search_key}-{term}")
+                if st.button("Добавить найденный гайд", key=f"{search_key}-add"):
+                    address = chosen[1]
+                    add_guide = True
+            else:
+                st.info("В доступной подборке совпадений нет.")
+            if warning or not results:
+                params = urlencode({"q": f"site:mobalytics.gg/poe-2 {term}"})
+                st.link_button("Поиск по Mobalytics в браузере", f"https://www.google.com/search?{params}")
     blocked_key = f"craft-guide-denied-{league}-{patch}"
     if add_guide:
         st.session_state.pop(blocked_key, None)
