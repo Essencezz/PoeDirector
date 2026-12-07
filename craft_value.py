@@ -78,6 +78,26 @@ def recommend_action(actions, targets, t1_only):
     return max(scored, key=lambda entry: (entry[1] or 0, " + " not in entry[0][0]))
 
 
+def matching_references(item_class, pool, current_mods, actions, t1_only):
+    current = set(current_mods)
+    candidates = []
+    for reference in REFERENCES:
+        targets = build_targets(reference, item_class, pool)
+        if targets:
+            missing = targets - current
+            _, chance = recommend_action(actions, missing, t1_only)
+            candidates.append((reference, len(targets & current), chance or 0))
+    candidates.sort(key=lambda entry: (entry[1], entry[2]), reverse=True)
+    return [reference for reference, _, _ in candidates]
+
+
+def reachable_targets(outcomes, targets, t1_only):
+    return {
+        mod_id(mod) for mod, tiers, _ in outcomes
+        if mod_id(mod) in targets and (not t1_only or any(tier["tier"] == 1 for tier in tiers))
+    }
+
+
 def step_value(chance, current, on_hit, on_miss, cost):
     """Expected net gain compared with selling the current item."""
     return chance * on_hit + (1 - chance) * on_miss - current - cost

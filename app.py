@@ -20,7 +20,7 @@ from currency_picker import pick_currency
 from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABELS, apply_outcome, available_actions,
                              grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
                              parse_item, pool_options, roll_pool)
-from craft_value import REFERENCES, build_targets, recommend_action, step_value
+from craft_value import build_targets, matching_references, reachable_targets, recommend_action, step_value
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1171,11 +1171,20 @@ def craft_translations(db):
 
 def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key):
     with st.expander("Стоит ли докрафчивать?", expanded=True):
-        references = [reference for reference in REFERENCES if build_targets(reference, item.item_class, pool)]
-        reference = st.selectbox("Эталон эндгейм-билда", [*references, None],
-                                 format_func=lambda entry: entry.name if entry else "Вставить предмет из билда",
-                                 key=f"craft-reference-{step_key}")
+        tier_mode = st.checkbox("Успех — только T1", value=True, key=f"craft-value-tier-{step_key}")
+        references = matching_references(item.item_class, pool, state.mods, actions, tier_mode)
+        choice = st.selectbox(
+            "Эталон эндгейм-билда", ["auto", *references, "clipboard"],
+            format_func=lambda entry: {
+                "auto": "Подобрать автоматически", "clipboard": "Вставить предмет из билда",
+            }[entry] if isinstance(entry, str) else entry.name,
+            key=f"craft-reference-{step_key}",
+        )
+        reference = (references[0] if references else None) if choice == "auto" else choice
         if reference is None:
+            st.info("Для этого типа экипировки встроенного эталона пока нет. Можно вставить предмет из своего билда.")
+            return
+        if reference == "clipboard":
             copied = st.text_area("Текст предмета из билда", key=f"craft-reference-item-{step_key}",
                                   help="Подойдёт полный текст экипировки из гайда, PoB или игры.")
             if not copied.strip():
@@ -1195,7 +1204,7 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
             targets = {options[0] for _, options in matches if len(options) == 1}
         else:
             targets = build_targets(reference, item.item_class, pool)
-            st.link_button("Открыть гайд", reference.url)
+            st.link_button(reference.name, reference.url)
         if not targets:
             st.info("В эталоне пока нет распознанных явных свойств, пригодных для сравнения.")
             return
@@ -1205,14 +1214,10 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
         if not missing:
             st.info("Все распознанные целевые группы уже есть. Этот бросок может добавить другие свойства.")
             return (None, 0)
-        selected = set(st.multiselect(
-            "Целевые свойства для расчёта", sorted(missing, key=lambda key: (labels[key], key)),
-            format_func=lambda key: labels[key], key=f"craft-value-goals-{step_key}",
-            help="Если список пуст, успехом считается любое из недостающих свойств эталона.",
-        ))
-        targets = selected or missing
-        tier_mode = st.checkbox("Успех — только T1", value=True, key=f"craft-value-tier-{step_key}")
-        action, chance = recommend_action(actions, targets, tier_mode)
+        action, chance = recommend_action(actions, missing, tier_mode)
+        reachable = reachable_targets(action[2], missing, tier_mode)
+        if reachable:
+            st.caption("Цели этого шага · " + "; ".join(sorted({labels[key].replace("#% ", "").replace("# ", "") for key in reachable})))
         if chance is None:
             st.info("Для выбора лучшего способа и расчёта окупаемости нужны веса исходов этой базы.")
             return action, None
