@@ -18,8 +18,9 @@ from ggg_flips import (DIVINE_ORB, EXALTED_ORB, PRICE_HISTORY_HOURS, catalog_ite
                        historical_rates, latest_markets, popular_price_history, route_price_history)
 from currency_picker import pick_currency
 from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABELS, apply_outcome, available_actions,
-                             load_pool_classes, load_pools, mod_id, mod_key, mod_label, mod_matches,
+                             grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
                              parse_item, pool_options, roll_pool, top_tier_chance)
+from craft_value import REFERENCES, build_targets, step_value, target_chances
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1168,6 +1169,86 @@ def craft_translations(db):
     return {mod_key(label): russian[stat_id] for stat_id, label in english.items() if stat_id in russian}
 
 
+def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, currency, step_key):
+    with st.expander("Стоит ли докрафчивать?", expanded=True):
+        references = [reference for reference in REFERENCES if build_targets(reference, item.item_class, pool)]
+        reference = st.selectbox("Эталон эндгейм-билда", [*references, None],
+                                 format_func=lambda entry: entry.name if entry else "Вставить предмет из билда",
+                                 key=f"craft-reference-{step_key}")
+        if reference is None:
+            copied = st.text_area("Текст предмета из билда", key=f"craft-reference-item-{step_key}",
+                                  help="Подойдёт полный текст экипировки из гайда, PoB или игры.")
+            if not copied.strip():
+                return
+            try:
+                benchmark = parse_item(copied)
+            except ValueError as exc:
+                st.info(str(exc))
+                return
+            if pool_key not in pool_options(benchmark, pools, load_pool_classes()):
+                st.info("Для сравнения нужен предмет с тем же пулом модификаторов.")
+                return
+            matches = list(grouped_mod_matches(benchmark.affixes, pool, translations))
+            unresolved = [line for line, options in matches if len(options) != 1]
+            if unresolved:
+                st.caption("Требуют уточнения в эталоне · " + "; ".join(unresolved))
+            targets = {options[0] for _, options in matches if len(options) == 1}
+        else:
+            targets = build_targets(reference, item.item_class, pool)
+            st.link_button("Открыть гайд", reference.url)
+        if not targets:
+            st.info("В эталоне пока нет распознанных явных свойств, пригодных для сравнения.")
+            return
+        present = targets.intersection(state.mods)
+        missing = targets - present
+        st.caption("Совпадают группы · " + ("; ".join(sorted({labels[key] for key in present})) or "—"))
+        if not missing:
+            st.info("Все распознанные целевые группы уже есть. Этот бросок может добавить другие свойства.")
+            return
+        selected = set(st.multiselect(
+            "Целевые свойства для расчёта", sorted(missing, key=lambda key: (labels[key], key)),
+            format_func=lambda key: labels[key], key=f"craft-value-goals-{step_key}",
+            help="Если список пуст, успехом считается любое из недостающих свойств эталона.",
+        ))
+        targets = selected or missing
+        comparisons = [(name, *target_chances(outcomes, targets)) for name, _, outcomes in actions]
+        if any(chance is None for _, chance, _ in comparisons):
+            st.info("Общие свойства видны, но для оценки окупаемости нужны веса исходов этого пула.")
+            return
+        st.dataframe(
+            [{"Валюта": name, "Любой тир, %": 100 * chance, "T1, %": 100 * top}
+             for name, chance, top in sorted(comparisons, key=lambda entry: (-entry[2], -entry[1]))],
+            hide_index=True,
+        )
+        st.caption("Шанс относится к одному новому модификатору. Совпадения проверяются по группам свойств.")
+        tier_mode = st.checkbox("Успех — только T1", value=True, key=f"craft-value-tier-{step_key}")
+        _, chance_any, chance_top = next(entry for entry in comparisons if entry[0] == currency)
+        chance = chance_top if tier_mode else chance_any
+        if not chance:
+            st.warning("Для выбранной валюты шанс на цель равен нулю. Проверь другие варианты в таблице.")
+            return
+        st.caption(f"Оценка следующего броска · {currency}. Укажи цены сопоставимых лотов в Сферах возвышения.")
+        current_col, cost_col = st.columns(2)
+        hit_col, miss_col = st.columns(2)
+        current = current_col.number_input("Цена предмета сейчас", min_value=0.0, value=None, key=f"craft-value-current-{step_key}")
+        cost = cost_col.number_input("Стоимость шага с оменом, если нужен", min_value=0.0, value=None,
+                                     key=f"craft-value-cost-{step_key}-{currency}")
+        hit = hit_col.number_input("Цена после успеха", min_value=0.0, value=None,
+                                   key=f"craft-value-hit-{step_key}")
+        miss = miss_col.number_input("Цена после промаха", min_value=0.0, value=None,
+                                     key=f"craft-value-miss-{step_key}")
+        if any(value is None for value in (current, cost, hit, miss)):
+            st.link_button("Посмотреть цены на PoE 2 Trade", "https://ru.pathofexile.com/trade2")
+            return
+        gain = step_value(chance, current, hit, miss, cost)
+        if gain > 0.000001:
+            st.success(f"Докрафчивать · ожидаемый выигрыш {gain:+.2f} Сферы возвышения.")
+        else:
+            st.warning(f"Остановиться · ожидаемое изменение {gain:+.2f} Сферы возвышения.")
+        st.caption(f"Шанс успеха {chance:.2%}. Оценка сравнивает один бросок с продажей предмета сейчас "
+                   "и опирается на введённые цены.")
+
+
 def show_craft_calculator(db):
     st.subheader("Калькулятор крафта")
     with st.form("craft_calculator"):
@@ -1229,22 +1310,14 @@ def show_craft_calculator(db):
         state = history[-1][1]
     else:
         found = []
-        parsed_lines = list(item.affixes)
-        while parsed_lines:
-            line = parsed_lines.pop(0)
-            combined = mod_matches(f"{line}, {parsed_lines[0]}", pool, translations) if parsed_lines else []
-            if len(combined) == 1:
-                options = combined
-                parsed_lines.pop(0)
-            else:
-                options = mod_matches(line, pool, translations)
+        for index, (line, options) in enumerate(grouped_mod_matches(item.affixes, pool, translations)):
             if len(options) == 1:
                 found.append(options[0])
             else:
                 choice = st.selectbox(
                     f"Уточни свойство «{line}»", options or list(mods), index=None,
                     format_func=lambda key: f"{sides[mods[key]['type']]} · {labels[key]}",
-                    key=f"craft-match-{item_key}-{len(item.affixes) - len(parsed_lines)}",
+                    key=f"craft-match-{item_key}-{index}",
                 )
                 found.append(choice)
         if None in found:
@@ -1306,6 +1379,7 @@ def show_craft_calculator(db):
         format_func=lambda entry: f"{entry[0][0]} · T1 {entry[1]:.2%}" if entry[1] is not None else entry[0][0],
         key=f"craft-action-{step_key}-{goal_key}",
     )
+    show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, currency, step_key)
     weight_sum = sum(weight or 0 for _, _, weight in outcomes)
     rows = []
     for mod, tiers, weight in outcomes:

@@ -207,6 +207,22 @@ def mod_matches(text, pool, translations=None):
     )]
 
 
+def grouped_mod_matches(lines, pool, translations):
+    remaining = iter(lines)
+    line = next(remaining, None)
+    while line is not None:
+        following = next(remaining, None)
+        if following is not None:
+            combined = f"{line}, {following}"
+            options = mod_matches(combined, pool, translations)
+            if len(options) == 1:
+                yield combined, options
+                line = next(remaining, None)
+                continue
+        yield line, mod_matches(line, pool, translations)
+        line = following
+
+
 @lru_cache(maxsize=1)
 def load_catalog():
     catalog = json.loads(POOL_PATH.read_text(encoding="utf-8-sig"))
