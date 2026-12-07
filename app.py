@@ -19,8 +19,8 @@ from ggg_flips import (DIVINE_ORB, EXALTED_ORB, PRICE_HISTORY_HOURS, catalog_ite
 from currency_picker import pick_currency
 from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABELS, apply_outcome, available_actions,
                              grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
-                             parse_item, pool_options, roll_pool, top_tier_chance)
-from craft_value import REFERENCES, build_targets, step_value, target_chances
+                             parse_item, pool_options, roll_pool)
+from craft_value import REFERENCES, build_targets, recommend_action, step_value
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1169,7 +1169,7 @@ def craft_translations(db):
     return {mod_key(label): russian[stat_id] for stat_id, label in english.items() if stat_id in russian}
 
 
-def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, currency, step_key):
+def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key):
     with st.expander("Стоит ли докрафчивать?", expanded=True):
         references = [reference for reference in REFERENCES if build_targets(reference, item.item_class, pool)]
         reference = st.selectbox("Эталон эндгейм-билда", [*references, None],
@@ -1204,30 +1204,24 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
         st.caption("Совпадают группы · " + ("; ".join(sorted({labels[key] for key in present})) or "—"))
         if not missing:
             st.info("Все распознанные целевые группы уже есть. Этот бросок может добавить другие свойства.")
-            return
+            return (None, 0)
         selected = set(st.multiselect(
             "Целевые свойства для расчёта", sorted(missing, key=lambda key: (labels[key], key)),
             format_func=lambda key: labels[key], key=f"craft-value-goals-{step_key}",
             help="Если список пуст, успехом считается любое из недостающих свойств эталона.",
         ))
         targets = selected or missing
-        comparisons = [(name, *target_chances(outcomes, targets)) for name, _, outcomes in actions]
-        if any(chance is None for _, chance, _ in comparisons):
-            st.info("Общие свойства видны, но для оценки окупаемости нужны веса исходов этого пула.")
-            return
-        st.dataframe(
-            [{"Валюта": name, "Любой тир, %": 100 * chance, "T1, %": 100 * top}
-             for name, chance, top in sorted(comparisons, key=lambda entry: (-entry[2], -entry[1]))],
-            hide_index=True,
-        )
-        st.caption("Шанс относится к одному новому модификатору. Совпадения проверяются по группам свойств.")
         tier_mode = st.checkbox("Успех — только T1", value=True, key=f"craft-value-tier-{step_key}")
-        _, chance_any, chance_top = next(entry for entry in comparisons if entry[0] == currency)
-        chance = chance_top if tier_mode else chance_any
+        action, chance = recommend_action(actions, targets, tier_mode)
+        if chance is None:
+            st.info("Для выбора лучшего способа и расчёта окупаемости нужны веса исходов этой базы.")
+            return action, None
         if not chance:
-            st.warning("Для выбранной валюты шанс на цель равен нулю. Проверь другие варианты в таблице.")
-            return
-        st.caption(f"Оценка следующего броска · {currency}. Укажи цены сопоставимых лотов в Сферах возвышения.")
+            st.warning("Ни один из рассчитанных способов не даёт целевого свойства на этом шаге.")
+            return None, 0
+        currency = action[0]
+        st.success(f"{currency} · шанс на цель {chance:.2%}")
+        st.caption("Укажи цены сопоставимых лотов в Сферах возвышения.")
         current_col, cost_col = st.columns(2)
         hit_col, miss_col = st.columns(2)
         current = current_col.number_input("Цена предмета сейчас", min_value=0.0, value=None, key=f"craft-value-current-{step_key}")
@@ -1239,7 +1233,7 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
                                      key=f"craft-value-miss-{step_key}")
         if any(value is None for value in (current, cost, hit, miss)):
             st.link_button("Посмотреть цены на PoE 2 Trade", "https://ru.pathofexile.com/trade2")
-            return
+            return action, chance
         gain = step_value(chance, current, hit, miss, cost)
         if gain > 0.000001:
             st.success(f"Докрафчивать · ожидаемый выигрыш {gain:+.2f} Сферы возвышения.")
@@ -1247,6 +1241,7 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
             st.warning(f"Остановиться · ожидаемое изменение {gain:+.2f} Сферы возвышения.")
         st.caption(f"Шанс успеха {chance:.2%}. Оценка сравнивает один бросок с продажей предмета сейчас "
                    "и опирается на введённые цены.")
+        return action, chance
 
 
 def show_craft_calculator(db):
@@ -1353,33 +1348,21 @@ def show_craft_calculator(db):
         st.info("Для добавления нового свойства нет доступных исходов.")
         return
     step_key = f"{item_key}-{len(history)}"
-    weighted = all(weight is not None for _, _, outcomes in actions for _, _, weight in outcomes)
-    if weighted:
-        priorities = set(st.multiselect(
-            "Приоритетные свойства",
-            [key for key, mod in mods.items() if any(tier["tier"] == 1 for tier in mod["tiers"])],
-            format_func=lambda key: f"{labels[key]} · {sides[mods[key]['type']]}",
-            key=f"craft-priorities-{item_key}",
-            help="Выбери полезные для твоего билда свойства. Если список пуст, сравниваются все доступные T1.",
-        ))
-        ranked = [(action, top_tier_chance(action[2], priorities)) for action in actions]
-        ranked.sort(key=lambda entry: entry[1], reverse=True)
-        best, best_chance = ranked[0]
-        if best_chance:
-            st.success(f"Рекомендуемый вариант — {best[0]}. Шанс получить подходящее T1 за один бросок: {best_chance:.2%}.")
-        else:
-            st.info("Для текущего предмета подходящих исходов T1 на этом шаге нет.")
-        goal_key = sha256(repr(sorted(priorities)).encode()).hexdigest()[:8]
+    recommendation = show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key)
+    if recommendation is None:
+        action, chance = recommend_action(actions, mods.keys(), t1_only=True)
+        if chance:
+            st.success(f"{action[0]} · шанс на любой T1 {chance:.2%}")
+        elif chance is not None:
+            st.info("На этом шаге ни один из рассчитанных способов не даёт T1.")
     else:
-        ranked = [(action, None) for action in actions]
-        goal_key = "eligibility"
-        st.info("Для этой базы известны возможные исходы. Подтверждённых весов для процентов и рейтинга валют пока нет.")
-    (currency, rarity, outcomes), _ = st.selectbox(
-        "Валюта для следующего шага", ranked,
-        format_func=lambda entry: f"{entry[0][0]} · T1 {entry[1]:.2%}" if entry[1] is not None else entry[0][0],
-        key=f"craft-action-{step_key}-{goal_key}",
-    )
-    show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, currency, step_key)
+        action, chance = recommendation
+        if action is None:
+            return
+    currency, rarity, outcomes = action
+    weighted = chance is not None
+    if not weighted:
+        st.caption(f"Предпросмотр · {currency}. Для этого пула известны исходы, а их веса недоступны.")
     weight_sum = sum(weight or 0 for _, _, weight in outcomes)
     rows = []
     for mod, tiers, weight in outcomes:

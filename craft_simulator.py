@@ -294,10 +294,11 @@ def available_actions(state):
             (label, 1), (f"Большая {label.lower()}", greater), (f"Совершенная {label.lower()}", perfect),
         ) if floor <= state.level)
     if state.rarity == "rare" and state.item_class not in ATLAS_CLASSES:
-        actions.extend((
-            ("Сфера возвышения + Omen of Sinistral Exaltation", "rare", 1, "PREFIX"),
-            ("Сфера возвышения + Omen of Dextral Exaltation", "rare", 1, "SUFFIX"),
-        ))
+        for name, rarity, floor, _ in tuple(actions):
+            actions.extend((
+                (f"{name} + Omen of Sinistral Exaltation", rarity, floor, "PREFIX"),
+                (f"{name} + Omen of Dextral Exaltation", rarity, floor, "SUFFIX"),
+            ))
     return actions
 
 

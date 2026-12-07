@@ -73,6 +73,11 @@ def target_chances(outcomes, missing):
     return any_tier, top_tier_chance(outcomes, missing)
 
 
+def recommend_action(actions, targets, t1_only):
+    scored = [(action, target_chances(action[2], targets)[int(t1_only)]) for action in actions]
+    return max(scored, key=lambda entry: (entry[1] or 0, " + " not in entry[0][0]))
+
+
 def step_value(chance, current, on_hit, on_miss, cost):
     """Expected net gain compared with selling the current item."""
     return chance * on_hit + (1 - chance) * on_miss - current - cost
