@@ -108,8 +108,12 @@ def parse_guide(html, url, patch):
     title = next((text for tag, text in doc.blocks if tag == "h1"), doc.title)
     if not title or not has_patch(f"{title} {doc.title}", patch):
         return None
+    return guide_reference(title, doc.blocks, url)
+
+
+def guide_reference(title, blocks, url):
     slots, current = {}, None
-    for tag, text in doc.blocks:
+    for tag, text in blocks:
         if tag in {"strong", "b", "title"}:
             continue
         matched = SLOT.match(text)
@@ -145,10 +149,16 @@ def public_html(url):
         return response.read(4_000_000).decode("utf-8", errors="replace")
 
 
+class GuideAccessDenied(ValueError):
+    pass
+
+
 def read_mobalytics(url, read):
     try:
         return read(url)
     except HTTPError as exc:
+        if exc.code == 403:
+            raise GuideAccessDenied("Mobalytics отклонил запрос калькулятора (HTTP 403).") from exc
         raise ValueError(f"Mobalytics ответил ошибкой HTTP {exc.code}.") from exc
     except OSError as exc:
         reason = getattr(exc, "reason", exc)
@@ -182,20 +192,40 @@ def refresh_guides(db, league, patch, read=public_html):
     return references
 
 
-def add_guide_by_url(db, league, patch, address, read=public_html):
+def mobalytics_guide_url(address):
     url = urlsplit(address.strip())
     if url.scheme != "https" or url.netloc != "mobalytics.gg" or not GUIDE_PATH.fullmatch(url.path):
         raise ValueError("Укажи HTTPS-ссылку на конкретный гайд PoE 2 на Mobalytics.")
-    url = url._replace(fragment="")
+    return url._replace(fragment="")
+
+
+def add_guide_by_url(db, league, patch, address, read=public_html):
+    url = mobalytics_guide_url(address)
     html = read_mobalytics(url.geturl(), read)
     reference = parse_guide(html, url._replace(query="").geturl(), patch)
     if reference is None:
         raise ValueError(f"В гайде не удалось подтвердить патч {patch} или распознать свойства экипировки.")
+    add_guide(db, league, patch, reference)
+    return reference
+
+
+def add_guide_from_text(db, league, patch, address, text):
+    url = mobalytics_guide_url(address)._replace(query="").geturl()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines or not has_patch(lines[0], patch):
+        raise ValueError(f"В первой строке вставь название гайда с патчем {patch}.")
+    reference = guide_reference(lines[0], (("p", line) for line in lines[1:]), url)
+    if reference is None:
+        raise ValueError("Скопируй рекомендации по экипировке вместе с названиями слотов, например Rings или Amulet.")
+    add_guide(db, league, patch, reference)
+    return reference
+
+
+def add_guide(db, league, patch, reference):
     saved_patch, _, previous = saved_guides(db, league, patch)
     combined = {reference.url: reference for reference in previous} if saved_patch == patch else {}
     combined[reference.url] = reference
     save_guides(db, league, patch, combined.values())
-    return reference
 
 
 def save_guides(db, league, patch, references):

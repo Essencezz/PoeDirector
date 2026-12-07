@@ -21,7 +21,8 @@ from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABEL
                              grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
                              parse_item, pool_options, roll_pool)
 from craft_value import build_targets, matching_references, reachable_targets, recommend_action, step_value
-from craft_guides import PATCH, add_guide_by_url, patch_for_league, refresh_guides, saved_guides
+from craft_guides import (PATCH, GuideAccessDenied, add_guide_by_url, add_guide_from_text,
+                          patch_for_league, refresh_guides, saved_guides)
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1268,14 +1269,38 @@ def show_craft_calculator(db, league):
     with st.form("craft_guide_url"):
         address = st.text_input("Ссылка на гайд Mobalytics")
         add_guide = st.form_submit_button("Добавить гайд", disabled=not PATCH.fullmatch(patch))
+    blocked_key = f"craft-guide-denied-{league}-{patch}"
     if add_guide:
+        st.session_state.pop(blocked_key, None)
         with st.spinner("Загружаем гайд Mobalytics"):
             try:
                 guide = add_guide_by_url(db, league, patch, address)
+            except GuideAccessDenied:
+                st.session_state[blocked_key] = address.strip()
             except ValueError as exc:
                 st.warning(str(exc))
             else:
                 st.success(f"Гайд добавлен: {guide.name}")
+    if blocked_address := st.session_state.get(blocked_key):
+        st.warning("Mobalytics отклонил запрос калькулятора (HTTP 403). Гайд можно добавить из текста.")
+        st.link_button("Открыть гайд в браузере", blocked_address)
+        with st.form("craft_guide_text"):
+            guide_text = st.text_area(
+                "Текст гайда",
+                help="Вставь название с патчем первой строкой, затем рекомендации по экипировке с названиями слотов.",
+            )
+            pasted = st.form_submit_button("Добавить из текста")
+        if pasted:
+            try:
+                guide = add_guide_from_text(db, league, patch, blocked_address, guide_text)
+            except ValueError as exc:
+                st.warning(str(exc))
+            else:
+                st.session_state.pop(blocked_key, None)
+                st.session_state["craft_guide_added"] = guide.name
+                st.rerun()
+    if name := st.session_state.pop("craft_guide_added", None):
+        st.success(f"Гайд добавлен: {name}")
     version, updated, guide_set = saved_guides(db, league, patch)
     updated_label = datetime.fromtimestamp(updated).strftime("%d.%m.%Y %H:%M") if updated else "встроенная подборка"
     st.caption(f"Эталоны · {league} · патч {version} · {updated_label}")
