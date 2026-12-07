@@ -39,7 +39,7 @@ def main():
 
         webview.settings["ALLOW_DOWNLOADS"] = True
         webview.create_window("PoeDirector", url, width=1200, height=800,
-                              min_size=(640, 480), text_select=True)
+                              min_size=(360, 320), text_select=True)
         webview.start(gui="edgechromium", icon=str(ROOT / "PoeDirector.ico"))
     finally:
         if server.poll() is None:

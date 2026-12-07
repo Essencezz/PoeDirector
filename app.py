@@ -2,7 +2,7 @@ import base64
 import json
 import re
 import time
-from contextlib import closing, nullcontext
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from hashlib import sha256
@@ -105,149 +105,57 @@ def currency_chip(label, item, icons=None, *, amount=None):
     return f'<span class="scanner-currency"{tooltip}>{art}{name}</span>'
 
 
-def show_route_copy_list(items, icons=None):
-    if not hasattr(st.components, "v2"):
-        for label, item in items:
-            name_area, copy_area = st.columns([1, 3])
-            with name_area:
-                st.markdown(currency_chip(label, item, icons), unsafe_allow_html=True)
-            with copy_area:
-                st.code(label, language=None, wrap_lines=True)
-        return
+def show_route(title, steps, note=""):
+    st.subheader(title)
+    for index, (give, get) in enumerate(steps, 1):
+        st.markdown(f'<div class="scanner-step"><span class="scanner-step-number">{index}</span>'
+                    f'{escape(give)} → {escape(get)}</div>', unsafe_allow_html=True)
+    st.caption(note)
 
-    component = st.components.v2.component(
-        "market_route_copy_list",
-        html='<ol aria-label="Валюты для поиска"></ol><div class="status" role="status"></div>',
-        css="""
-            ol { list-style: none; margin: 0; padding: 0; }
-            li {
-                display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) auto;
-                align-items: center; gap: .75rem; padding: .3rem 0;
-            }
-            button {
-                font: inherit; color: inherit; background: var(--st-secondary-background-color);
-                border: 1px solid rgba(128, 128, 128, .45); border-radius: .4rem;
-                display: grid; place-items: center; width: 2rem; height: 2rem;
-                padding: 0; cursor: pointer;
-            }
-            .currency-icon { width: 1.8rem; height: 1.8rem; object-fit: contain; }
-            .copy-icon { position: relative; width: 1rem; height: 1rem; }
-            .copy-icon::before, .copy-icon::after {
-                content: ''; position: absolute; width: .62rem; height: .7rem;
-                border: 1px solid currentColor; border-radius: .12rem;
-            }
-            .copy-icon::before { top: 0; left: 0; }
-            .copy-icon::after {
-                bottom: 0; right: 0; background: var(--st-secondary-background-color);
-            }
-            button:hover, button:focus-visible { border-color: var(--st-primary-color); }
-            .status { font-size: .85rem; }
-            .status:not(:empty) { margin-top: .3rem; }
-        """,
+
+def copy_currency_button(item, amount, names, icons):
+    label = currency_name(item, names)
+    return (f'<button type="button" class="copy-currency" data-name="{escape(label, quote=True)}" '
+            f'title="Скопировать: {escape(label, quote=True)}">'
+            f'{currency_chip(label, item, icons, amount=str(amount))}</button>')
+
+
+def show_exchange_card(index, step, names, icons, current):
+    edge, paid, received = step
+    give = copy_currency_button(edge.give, paid, names, icons)
+    get = copy_currency_button(edge.get, received, names, icons)
+    card = st.components.v2.component(
+        "exchange_card", html='<div class="exchange-card"></div>',
+        isolate_styles=False,
         js="""
-            export default function ({parentElement, data}) {
-                const list = parentElement.querySelector('ol');
-                const status = parentElement.querySelector('.status');
-                status.textContent = '';
-                list.replaceChildren(...data.items.map(({label, icon}) => {
-                    const row = document.createElement('li');
-                    const art = document.createElement(icon ? 'img' : 'span');
-                    if (icon) {
-                        art.className = 'currency-icon';
-                        art.alt = '';
-                        art.src = icon;
-                    }
-                    const name = document.createElement('span');
-                    name.textContent = label;
-                    const button = document.createElement('button');
-                    button.type = 'button';
-                    const glyph = document.createElement('span');
-                    glyph.className = 'copy-icon';
-                    glyph.setAttribute('aria-hidden', 'true');
-                    button.append(glyph);
-                    button.setAttribute('aria-label', 'Скопировать: ' + label);
-                    button.title = button.getAttribute('aria-label');
-                    button.onclick = async () => {
-                        try {
-                            await navigator.clipboard.writeText(label);
-                            status.textContent = 'Скопировано: ' + label;
-                        } catch {
-                            const field = document.createElement('textarea');
-                            field.value = label;
-                            row.append(field);
-                            field.select();
-                            let copied = false;
-                            try {
-                                copied = document.execCommand('copy');
-                            } catch {}
-                            if (copied) {
-                                field.remove();
-                                button.focus();
-                                status.textContent = 'Скопировано: ' + label;
-                            } else {
-                                status.textContent = 'Нажмите Ctrl+C, чтобы скопировать выделенное название.';
-                            }
-                        }
-                    };
-                    row.append(art, name, button);
-                    return row;
-                }));
-            }
+        export default function({parentElement, data}) {
+            const root = parentElement.querySelector('.exchange-card');
+            root.innerHTML = data;
+            root.onclick = async event => {
+                const button = event.target.closest('button[data-name]');
+                if (!button) return;
+                const status = root.querySelector('[role=status]');
+                try {
+                    await navigator.clipboard.writeText(button.dataset.name);
+                    status.textContent = '✓ Скопировано';
+                    setTimeout(() => {status.textContent = ''}, 1200);
+                } catch {
+                    status.textContent = 'Скопируйте выделенное название через Ctrl+C';
+                    const range = document.createRange();
+                    range.selectNodeContents(button.querySelector('.scanner-step-currency-name'));
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                }
+            };
+        }
         """,
     )
-    component(
-        data={"items": [{"label": label, "icon": currency_icon(item, icons)} for label, item in items]},
-        key="route-currency-copy-list",
-    )
-
-
-def show_route(title, steps, note="", currencies=None, icons=None, show_step_chart=None, copy_items=None):
-    heading_area = st.container(key="market-trade-heading") if copy_items else nullcontext()
-    with heading_area:
-        st.subheader(title)
-    route_area = nullcontext()
-    if copy_items:
-        with st.container(key="market-trade-route"):
-            copy_area, route_area = st.columns([3, 7], gap="medium")
-        with copy_area:
-            st.caption("Валюты по шагам маршрута")
-            show_route_copy_list(copy_items, icons)
-    with route_area:
-        for index, (give, get) in enumerate(steps, start=1):
-            left, right = escape(give), escape(get)
-            if currencies:
-                paid, _, give_name = give.partition(" ")
-                received, _, get_name = get.partition(" ")
-                left = currency_chip(give_name, currencies[index - 1][0], icons, amount=paid)
-                right = currency_chip(get_name, currencies[index - 1][1], icons, amount=received)
-            chart_open = False
-            step_area, chart_area = st.columns([2, 1]) if show_step_chart else (None, None)
-            frame = step_area.container(key=f"route-step-frame-{index}") if step_area is not None else nullcontext()
-            with frame:
-                st.markdown(
-                    '<div class="scanner-step">'
-                    f'<span class="scanner-step-number">{index}</span>'
-                    f'<span class="scanner-step-exchange">{left} <span class="scanner-step-arrow">→</span> {right}</span>'
-                    '</div>', unsafe_allow_html=True,
-                )
-                if show_step_chart:
-                    pair = currencies[index - 1] if currencies else (give, get)
-                    state_key = f"route-chart-open:{index}:{pair}"
-                    chart_open = st.session_state.get(state_key, False)
-                    with st.container(key=f"route-step-controls-{index}"):
-                        st.button(
-                            "Скрыть график" if chart_open else "Развернуть график",
-                            key=f"route-toggle-chart-{index}",
-                            icon=":material/close:" if chart_open else ":material/show_chart:",
-                            help="Скрыть график цен" if chart_open else "Развернуть график цен",
-                            on_click=st.session_state.__setitem__,
-                            args=(state_key, not chart_open),
-                        )
-            if chart_open and chart_area is not None:
-                with chart_area:
-                    show_step_chart(index - 1)
-        if note:
-            st.caption(note)
+    mark = ' active-step' if current == index else ''
+    number = '✓' if current is not None and index < current else str(index + 1)
+    card(data=f'<div class="scanner-step{mark}"><span class="scanner-step-number">{number}</span>'
+              f'<div class="scanner-step-exchange">{give}<span class="scanner-step-arrow">→</span>{get}</div>'
+              '</div><small role="status"></small>', key=f"exchange-{index}")
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -380,33 +288,39 @@ def ggg_flips(league, contact, auto):
                        "час со сделками. Перед флипом сверьте заявки в игре.")
             if error := st.session_state.get("ggg_flip_error"):
                 st.warning(f"Ошибка обновления GGG: {error}")
-            if not markets:
-                st.info("Нет сохранённых часовых данных для этой лиги.")
-                return
-
+            route_key = f"follow-route:{league}"
+            cursor_key = f"follow-step:{league}"
+            active = st.session_state.get(route_key)
             names, icons = market_catalog()
-            currencies = sorted({row[key] for row in markets for key in ("item", "unit")},
-                                key=lambda item: (currency_name(item, names).casefold(), item))
-            default = next((i for i, item in enumerate(currencies)
-                            if item.rsplit("/", 1)[-1] == "CurrencyAddModToRare"), 0)
-            budget_column, currency_column = st.columns(2)
-            with budget_column:
-                capital = st.number_input("Стартовый капитал", min_value=1, value=100, step=1,
-                                          help="Максимальная сумма, которую можно вложить в маршрут.")
-            with currency_column:
-                base = pick_currency("Валюта расчёта", [(item,) for item in currencies], default,
-                                     key=f"base:{league}", names=names, icons=icons)[0]
-            label = currency_name(base, names)
-            edges = tuple(historical_rates(markets))
-            routes = best_ggg_routes(edges, base, capital)
-            st.caption(f"Пар в срезах лиги: {len(markets):,}. Поиск по всем парам, до 5 обменов "
-                       "с возвратом в валюту расчёта. Сортировка по прибыли, затем по марже. "
-                       "Размер шага ограничен объёмом совершённых за час сделок.")
-            if not routes:
-                st.info("По этим часовым курсам и бюджету прибыльных маршрутов не найдено.")
-                return
+            if active:
+                base, capital, final, spent, steps = active
+            else:
+                if not markets:
+                    st.info("Нет сохранённых часовых данных для этой лиги.")
+                    return
 
-            final, spent, steps = routes[0]
+                currencies = sorted({row[key] for row in markets for key in ("item", "unit")},
+                                    key=lambda item: (currency_name(item, names).casefold(), item))
+                default = next((i for i, item in enumerate(currencies)
+                                if item.rsplit("/", 1)[-1] == "CurrencyAddModToRare"), 0)
+                budget_column, currency_column = st.columns(2)
+                with budget_column:
+                    capital = st.number_input("Стартовый капитал", min_value=1, value=100, step=1,
+                                              help="Максимальная сумма, которую можно вложить в маршрут.")
+                with currency_column:
+                    base = pick_currency("Валюта расчёта", [(item,) for item in currencies], default,
+                                         key=f"base:{league}", names=names, icons=icons)[0]
+                edges = tuple(historical_rates(markets))
+                routes = best_ggg_routes(edges, base, capital)
+                st.caption(f"Пар в срезах лиги: {len(markets):,}. Поиск по всем парам, до 5 обменов "
+                           "с возвратом в валюту расчёта. Сортировка по прибыли, затем по марже. "
+                           "Размер шага ограничен объёмом совершённых за час сделок.")
+                if not routes:
+                    st.info("По этим часовым курсам и бюджету прибыльных маршрутов не найдено.")
+                    return
+
+                final, spent, steps = routes[0]
+            label = currency_name(base, names)
             profit = final - capital
             oldest = min(edge.seen for edge, _, _ in steps)
             legs = [edge for edge, _, _ in steps]
@@ -425,16 +339,44 @@ def ggg_flips(league, contact, auto):
                                          help="Открыть график за 24 часа"):
                                 show_expanded_price_chart(item_label, unit, points, boundary)
 
-            heading_icon = currency_icon(base, icons)
-            heading_currency = f"![](<{heading_icon}>) {label}" if heading_icon else label
-            show_route(
-                f"{capital} → {final} {heading_currency}",
-                [(f"{paid} {currency_name(edge.give, names)}", f"{received} {currency_name(edge.get, names)}")
-                 for edge, paid, received in steps],
-                f"Расчётная прибыль +{profit} · вложено {spent} · самый ранний час в маршруте {stamp(oldest)}",
-                currencies=[(edge.give, edge.get) for edge, _, _ in steps], icons=icons, show_step_chart=step_chart,
-                copy_items=[(currency_name(edge.get, names), edge.get) for edge, _, _ in steps],
-            )
+            metrics = [("Вкладываешь", spent), ("Расчётный итог", spent + profit),
+                       ("Прибыль", f"+{profit}")]
+            summary = "".join(f'<div><small>{title}</small><strong>{value}</strong>'
+                              f'<span>{escape(label)}</span></div>' for title, value in metrics)
+            st.markdown(f'<div class="route-summary">{summary}</div>', unsafe_allow_html=True)
+            st.caption(f"Самая старая котировка: {(now - oldest) // 60} мин · {stamp(oldest)}"
+                       + (f" · Остаток вне обмена: {capital - spent} {label}" if capital > spent else ""))
+            current = st.session_state.get(cursor_key, 0) if active else None
+            if active:
+                if current == len(steps):
+                    st.success("Маршрут завершён")
+                else:
+                    st.markdown(f"**Текущий шаг {current + 1} из {len(steps)}**")
+                if st.button("К расчёту маршрутов", key="release-route"):
+                    del st.session_state[route_key]
+                    st.session_state.pop(cursor_key, None)
+                    st.rerun(scope="fragment")
+            elif st.button("Следовать маршруту", key="follow-route"):
+                st.session_state[route_key] = (base, capital, final, spent, steps)
+                st.session_state[cursor_key] = 0
+                st.rerun(scope="fragment")
+
+            for index, step in enumerate(steps):
+                with st.container(key=f"route-step-frame-{index}"):
+                    show_exchange_card(index, step, names, icons, current)
+                    edge = step[0]
+                    chart_key = f"chart:{league}:{index}:{edge.give}:{edge.get}"
+                    opened = st.session_state.get(chart_key, False)
+                    with st.container(key=f"route-step-controls-{index}"):
+                        st.button("Скрыть график" if opened else "Развернуть график",
+                                  icon=":material/close:" if opened else ":material/show_chart:",
+                                  key=f"toggle-{chart_key}", on_click=st.session_state.__setitem__,
+                                  args=(chart_key, not opened))
+                if current == index:
+                    st.button("Обмен выполнен", key=f"complete-step-{index}", type="primary",
+                              on_click=st.session_state.__setitem__, args=(cursor_key, index + 1))
+                if opened:
+                    step_chart(index)
 
     refresh()
 
@@ -1146,7 +1088,7 @@ def choose_market_league(db):
     )]
     latest = catalog[0] if catalog else "Standard"
     leagues = list(dict.fromkeys([*catalog, *saved, "Standard", "Hardcore"]))
-    selected = st.sidebar.selectbox(
+    selected = st.selectbox(
         "Лига", [None, *leagues], key="market_league_choice",
         format_func=lambda league: f"{latest} · авто" if league is None else league,
     )
@@ -1346,33 +1288,45 @@ def show_craft_calculator(db):
 
 
 def main(db):
-    st.markdown(
-        '<header class="scanner-heading"><h1>PoE 2 Market Scanner</h1></header>',
-        unsafe_allow_html=True,
-    )
     saved_tab = st.query_params.get("tab")
-    tabs = {"flip": "Flip", "market": "Market", "craft": "Калькулятор крафта"}
+    tabs = {
+        "flip": ("Флип валюты", ":material/swap_horiz:"),
+        "market": ("Обзор рынка", ":material/monitoring:"),
+        "craft": ("Калькулятор крафта", ":material/construction:"),
+    }
     tab = saved_tab if saved_tab in tabs else "flip"
     if saved_tab != tab:
         st.query_params["tab"] = tab
-    with st.sidebar:
-        for key, label in tabs.items():
+    st.markdown(
+        f'<header class="scanner-heading"><span>PoeDirector</span><h1>{tabs[tab][0]}</h1></header>',
+        unsafe_allow_html=True,
+    )
+    with st.sidebar.container(key="league-panel"):
+        refresh_league_catalog()
+        league = choose_market_league(db)
+    with st.sidebar.container(key="section-navigation"):
+        for key, (label, icon) in tabs.items():
             st.button(
                 label,
+                icon=icon, help=label,
                 key=f"market-nav-{key}",
                 type="primary" if key == tab else "secondary",
                 use_container_width=True,
                 on_click=st.query_params.__setitem__,
                 args=("tab", key),
             )
+    if tab != "craft":
+        with st.sidebar.container(key="market-options"):
+            auto = st.checkbox("Автообновление GGG", value=True,
+                               help="Автоматически загружать часовые срезы GGG.")
+    with st.container(key="compact-navigation"):
+        for key, (label, icon) in tabs.items():
+            st.button(label, icon=icon, help=label, key=f"compact-nav-{key}",
+                      type="primary" if key == tab else "secondary",
+                      on_click=st.query_params.__setitem__, args=("tab", key))
     if tab == "craft":
         show_craft_calculator(db)
         return
-    st.sidebar.header("Рынок")
-    refresh_league_catalog()
-    league = choose_market_league(db)
-    auto = st.sidebar.checkbox("Автообновление GGG", value=True,
-                               help="Автоматически загружать часовые срезы GGG.")
     if tab == "flip":
         ggg_flips(league, "", auto)
     else:
