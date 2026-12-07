@@ -78,10 +78,10 @@ def recommend_action(actions, targets, t1_only):
     return max(scored, key=lambda entry: (entry[1] or 0, " + " not in entry[0][0]))
 
 
-def matching_references(item_class, pool, current_mods, actions, t1_only):
+def matching_references(item_class, pool, current_mods, actions, t1_only, references=REFERENCES):
     current = set(current_mods)
     candidates = []
-    for reference in REFERENCES:
+    for reference in references:
         targets = build_targets(reference, item_class, pool)
         if targets:
             missing = targets - current

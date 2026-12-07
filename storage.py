@@ -20,6 +20,10 @@ def connect(path=None):
         );
         CREATE TABLE IF NOT EXISTS cooldown (host TEXT PRIMARY KEY, until INTEGER);
         CREATE TABLE IF NOT EXISTS leagues (id TEXT PRIMARY KEY, name TEXT);
+        CREATE TABLE IF NOT EXISTS craft_guide_sets (
+          league TEXT NOT NULL, patch TEXT NOT NULL, updated INTEGER NOT NULL, guides TEXT NOT NULL,
+          PRIMARY KEY (league, patch)
+        );
         CREATE TABLE IF NOT EXISTS trade_search_filters (
           name TEXT PRIMARY KEY NOT NULL, url TEXT NOT NULL
         );

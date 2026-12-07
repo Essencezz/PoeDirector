@@ -21,6 +21,7 @@ from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABEL
                              grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
                              parse_item, pool_options, roll_pool)
 from craft_value import build_targets, matching_references, reachable_targets, recommend_action, step_value
+from craft_guides import PATCH, patch_for_league, refresh_guides, saved_guides
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1169,10 +1170,10 @@ def craft_translations(db):
     return {mod_key(label): russian[stat_id] for stat_id, label in english.items() if stat_id in russian}
 
 
-def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key):
+def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key, guide_set):
     with st.expander("Стоит ли докрафчивать?", expanded=True):
         tier_mode = st.checkbox("Успех — только T1", value=True, key=f"craft-value-tier-{step_key}")
-        references = matching_references(item.item_class, pool, state.mods, actions, tier_mode)
+        references = matching_references(item.item_class, pool, state.mods, actions, tier_mode, guide_set)
         choice = st.selectbox(
             "Эталон эндгейм-билда", ["auto", *references, "clipboard"],
             format_func=lambda entry: {
@@ -1249,8 +1250,26 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
         return action, chance
 
 
-def show_craft_calculator(db):
+def show_craft_calculator(db, league):
     st.subheader("Калькулятор крафта")
+    default_patch = patch_for_league(league)
+    if default_patch:
+        patch = default_patch
+    else:
+        patch = st.text_input("Патч гайдов", key=f"craft-guide-patch-{league}", placeholder="Например, 1.0").strip()
+    if st.button("Обновить эталоны", disabled=not PATCH.fullmatch(patch)):
+        with st.spinner("Загружаем гайды Mobalytics"):
+            try:
+                guides = refresh_guides(db, league, patch)
+            except ValueError as exc:
+                st.warning(f"{exc} Сохранённая подборка осталась доступна.")
+            else:
+                st.success(f"Загружено гайдов: {len(guides)}.")
+    version, updated, guide_set = saved_guides(db, league, patch)
+    updated_label = datetime.fromtimestamp(updated).strftime("%d.%m.%Y %H:%M") if updated else "встроенная подборка"
+    st.caption(f"Эталоны · {league} · патч {version} · {updated_label}")
+    if patch and version != patch:
+        st.caption("Пока используется подборка для другого патча.")
     with st.form("craft_calculator"):
         clipboard = st.text_area("Текст предмета из игры", height=215,
                                  help="Наведи курсор на предмет в игре, нажми Ctrl+C и вставь сюда весь текст.")
@@ -1353,7 +1372,7 @@ def show_craft_calculator(db):
         st.info("Для добавления нового свойства нет доступных исходов.")
         return
     step_key = f"{item_key}-{len(history)}"
-    recommendation = show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key)
+    recommendation = show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key, guide_set)
     if recommendation is None:
         action, chance = recommend_action(actions, mods.keys(), t1_only=True)
         if chance:
@@ -1428,7 +1447,8 @@ def main(db):
                 args=("tab", key),
             )
     if tab == "craft":
-        show_craft_calculator(db)
+        refresh_league_catalog()
+        show_craft_calculator(db, choose_market_league(db))
         return
     st.sidebar.header("Рынок")
     refresh_league_catalog()
