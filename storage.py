@@ -1,8 +1,22 @@
+import os
 import sqlite3
 from pathlib import Path
 
+
+def default_database():
+    project_db = Path(__file__).with_name("market.sqlite3")
+    if os.name == "nt" and project_db.resolve().drive.startswith("\\\\"):
+        local_db = Path(os.environ["LOCALAPPDATA"]) / "PoeDirector" / project_db.name
+        # Preserve existing project data on installations that already used it.
+        if not local_db.exists() and project_db.exists() and project_db.stat().st_size:
+            return project_db
+        local_db.parent.mkdir(parents=True, exist_ok=True)
+        return local_db
+    return project_db
+
+
 def connect(path=None):
-    db = sqlite3.connect(path or Path(__file__).with_name("market.sqlite3"))
+    db = sqlite3.connect(path if path is not None else default_database())
     db.row_factory = sqlite3.Row
     db.executescript("""
         CREATE TABLE IF NOT EXISTS quotes (
