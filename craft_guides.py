@@ -1,10 +1,11 @@
 import json
 import re
+import socket
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from html.parser import HTMLParser
-from urllib.error import URLError
+from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
@@ -44,6 +45,7 @@ class GuideHTML(HTMLParser):
         self.stack = []
         self.hidden = set()
         self.title = ""
+        self.url = ""
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
@@ -54,6 +56,9 @@ class GuideHTML(HTMLParser):
             return
         if tag == "meta" and attrs.get("property") == "og:title":
             self.title = attrs.get("content", "")
+        if ((tag == "meta" and attrs.get("property") == "og:url")
+                or (tag == "link" and attrs.get("rel") == "canonical")):
+            self.url = attrs.get("content") or attrs.get("href") or self.url
         if tag in self.BLOCKS or tag == "a":
             self.stack.append((tag, attrs.get("href", ""), []))
 
@@ -104,6 +109,11 @@ def guide_urls(html, patch):
 
 def parse_guide(html, url, patch):
     doc = GuideHTML(html)
+    if not url:
+        source = urlsplit(doc.url)
+        if source.scheme != "https" or source.netloc != "mobalytics.gg" or not GUIDE_PATH.fullmatch(source.path):
+            return None
+        url = source._replace(query="", fragment="").geturl()
     title = next((text for tag, text in doc.blocks if tag == "h1"), doc.title)
     if not title or not has_patch(f"{title} {doc.title}", patch):
         return None
@@ -141,26 +151,56 @@ def public_html(url):
 def refresh_guides(db, league, patch, read=public_html):
     try:
         urls = guide_urls(read(INDEX), patch)
-    except (OSError, URLError) as exc:
-        raise ValueError("Каталог Mobalytics сейчас недоступен.") from exc
+    except HTTPError as exc:
+        raise ValueError(f"Mobalytics ответил ошибкой HTTP {exc.code}.") from exc
+    except OSError as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, PermissionError):
+            message = "Среда, в которой запущен калькулятор, запретила сетевое подключение к Mobalytics."
+        elif isinstance(reason, socket.gaierror):
+            message = "Калькулятор не смог разрешить сетевой адрес Mobalytics."
+        elif isinstance(reason, TimeoutError):
+            message = "Mobalytics не ответил за отведённое время."
+        else:
+            message = "Калькулятору не удалось установить подключение к Mobalytics."
+        raise ValueError(message) from exc
     if patch == BASELINE_PATCH:
         urls = list(dict.fromkeys([*urls[:5], *(reference.url for reference in REFERENCES), *urls[5:]]))
 
     def load(url):
         try:
             return parse_guide(read(url), url, patch)
-        except (OSError, URLError, ValueError):
+        except (OSError, ValueError):
             return None
 
     with ThreadPoolExecutor(max_workers=3) as executor:
         references = [result for result in executor.map(load, urls[:9]) if result]
     if not references:
         raise ValueError("Не нашлось гайдов с распознанными свойствами и указанным патчем.")
+    save_guides(db, league, patch, references)
+    return references
+
+
+def import_guides(db, league, patch, pages):
+    imported = {}
+    for html in pages:
+        reference = parse_guide(html, "", patch)
+        if reference:
+            imported[reference.url] = reference
+    if not imported:
+        raise ValueError("В файлах не нашлось гайдов Mobalytics с подходящим патчем и свойствами экипировки.")
+    saved_patch, _, previous = saved_guides(db, league, patch)
+    combined = {reference.url: reference for reference in previous} if saved_patch == patch else {}
+    combined.update(imported)
+    save_guides(db, league, patch, combined.values())
+    return len(imported)
+
+
+def save_guides(db, league, patch, references):
     with db:
         db.execute("""INSERT INTO craft_guide_sets (league, patch, updated, guides) VALUES (?, ?, ?, ?)
                       ON CONFLICT(league, patch) DO UPDATE SET updated=excluded.updated, guides=excluded.guides""",
                    (league, patch, int(time.time()), json.dumps([asdict(ref) for ref in references], ensure_ascii=False)))
-    return references
 
 
 def saved_guides(db, league, patch):

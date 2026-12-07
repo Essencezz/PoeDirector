@@ -21,7 +21,7 @@ from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABEL
                              grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
                              parse_item, pool_options, roll_pool)
 from craft_value import build_targets, matching_references, reachable_targets, recommend_action, step_value
-from craft_guides import PATCH, patch_for_league, refresh_guides, saved_guides
+from craft_guides import PATCH, import_guides, patch_for_league, refresh_guides, saved_guides
 from trade_search import (ITEM_CATEGORIES, KNOWN_TRADE_BASES, catalog_stat_ids, parse_trade_stats,
                           rare_trade_url, resolve_trade_base, stat_key, stat_suggestions, trade_base_options, trade_stat_id)
 from watchlist import market_watch
@@ -1265,6 +1265,18 @@ def show_craft_calculator(db, league):
                 st.warning(f"{exc} Сохранённая подборка осталась доступна.")
             else:
                 st.success(f"Загружено гайдов: {len(guides)}.")
+    with st.expander("Импорт гайдов из браузера"):
+        st.caption("Сохрани страницы гайдов Mobalytics через Ctrl+S в формате HTML и добавь файлы сюда.")
+        files = st.file_uploader("Страницы гайдов", type=["html", "htm"], accept_multiple_files=True,
+                                 key=f"craft-guide-files-{league}-{patch}")
+        if st.button("Импортировать эталоны", disabled=not files or not PATCH.fullmatch(patch)):
+            try:
+                count = import_guides(db, league, patch,
+                                      (file.getvalue().decode("utf-8-sig", errors="replace") for file in files))
+            except ValueError as exc:
+                st.warning(str(exc))
+            else:
+                st.success(f"Импортировано гайдов: {count}.")
     version, updated, guide_set = saved_guides(db, league, patch)
     updated_label = datetime.fromtimestamp(updated).strftime("%d.%m.%Y %H:%M") if updated else "встроенная подборка"
     st.caption(f"Эталоны · {league} · патч {version} · {updated_label}")
