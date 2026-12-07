@@ -7,7 +7,7 @@ from dataclasses import asdict
 from html.parser import HTMLParser
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from craft_value import ATTRIBUTES, ES, REFERENCES, RESISTS, BuildReference
 
@@ -16,7 +16,7 @@ INDEX = "https://mobalytics.gg/poe-2/builds"
 BASELINE_PATCH = "0.5.5"
 PATCHES = {"forbidden rites": "0.5.5", "runes of aldur": "0.5.5", "conquerors of wraeclast": "1.0"}
 PATCH = re.compile(r"\b(?:\d+\.\d+)(?:\.\d+)?\b")
-GUIDE_PATH = re.compile(r"/poe-2/(?:profile/[^/]+/)?builds/[^/]+/?")
+GUIDE_PATH = re.compile(r"/poe-2/(?:profile/[\w-]+/)?builds/[\w-]+/?", re.ASCII)
 SLOTS = {
     "rings?": "Ring", "amulets?": "Amulet", "body armou?r|chest(?: piece)?": "Body Armour",
     "helmets?|helms?": "Helmet", "gloves?": "Gloves", "boots?": "Boots", "belts?": "Belt",
@@ -45,7 +45,6 @@ class GuideHTML(HTMLParser):
         self.stack = []
         self.hidden = set()
         self.title = ""
-        self.url = ""
         self.feed(html)
 
     def handle_starttag(self, tag, attrs):
@@ -56,9 +55,6 @@ class GuideHTML(HTMLParser):
             return
         if tag == "meta" and attrs.get("property") == "og:title":
             self.title = attrs.get("content", "")
-        if ((tag == "meta" and attrs.get("property") == "og:url")
-                or (tag == "link" and attrs.get("rel") == "canonical")):
-            self.url = attrs.get("content") or attrs.get("href") or self.url
         if tag in self.BLOCKS or tag == "a":
             self.stack.append((tag, attrs.get("href", ""), []))
 
@@ -109,11 +105,6 @@ def guide_urls(html, patch):
 
 def parse_guide(html, url, patch):
     doc = GuideHTML(html)
-    if not url:
-        source = urlsplit(doc.url)
-        if source.scheme != "https" or source.netloc != "mobalytics.gg" or not GUIDE_PATH.fullmatch(source.path):
-            return None
-        url = source._replace(query="", fragment="").geturl()
     title = next((text for tag, text in doc.blocks if tag == "h1"), doc.title)
     if not title or not has_patch(f"{title} {doc.title}", patch):
         return None
@@ -140,17 +131,23 @@ def parse_guide(html, url, patch):
     return BuildReference(title, url, {slot: tuple(sorted(phrases)) for slot, phrases in slots.items()})
 
 
+class MobalyticsRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        destination = urlsplit(newurl)
+        if destination.scheme != "https" or destination.netloc != "mobalytics.gg":
+            raise ValueError("Mobalytics перенаправил запрос за пределы своего сайта.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def public_html(url):
     request = Request(url, headers={"User-Agent": "PoE2-Market-Scanner/1.0", "Accept": "text/html"})
-    with urlopen(request, timeout=6) as response:
-        if urlsplit(response.geturl()).hostname != "mobalytics.gg":
-            raise ValueError("Каталог перенаправил запрос на другой сайт.")
+    with build_opener(MobalyticsRedirect()).open(request, timeout=6) as response:
         return response.read(4_000_000).decode("utf-8", errors="replace")
 
 
-def refresh_guides(db, league, patch, read=public_html):
+def read_mobalytics(url, read):
     try:
-        urls = guide_urls(read(INDEX), patch)
+        return read(url)
     except HTTPError as exc:
         raise ValueError(f"Mobalytics ответил ошибкой HTTP {exc.code}.") from exc
     except OSError as exc:
@@ -164,6 +161,10 @@ def refresh_guides(db, league, patch, read=public_html):
         else:
             message = "Калькулятору не удалось установить подключение к Mobalytics."
         raise ValueError(message) from exc
+
+
+def refresh_guides(db, league, patch, read=public_html):
+    urls = guide_urls(read_mobalytics(INDEX, read), patch)
     if patch == BASELINE_PATCH:
         urls = list(dict.fromkeys([*urls[:5], *(reference.url for reference in REFERENCES), *urls[5:]]))
 
@@ -181,19 +182,20 @@ def refresh_guides(db, league, patch, read=public_html):
     return references
 
 
-def import_guides(db, league, patch, pages):
-    imported = {}
-    for html in pages:
-        reference = parse_guide(html, "", patch)
-        if reference:
-            imported[reference.url] = reference
-    if not imported:
-        raise ValueError("В файлах не нашлось гайдов Mobalytics с подходящим патчем и свойствами экипировки.")
+def add_guide_by_url(db, league, patch, address, read=public_html):
+    url = urlsplit(address.strip())
+    if url.scheme != "https" or url.netloc != "mobalytics.gg" or not GUIDE_PATH.fullmatch(url.path):
+        raise ValueError("Укажи HTTPS-ссылку на конкретный гайд PoE 2 на Mobalytics.")
+    url = url._replace(fragment="")
+    html = read_mobalytics(url.geturl(), read)
+    reference = parse_guide(html, url._replace(query="").geturl(), patch)
+    if reference is None:
+        raise ValueError(f"В гайде не удалось подтвердить патч {patch} или распознать свойства экипировки.")
     saved_patch, _, previous = saved_guides(db, league, patch)
     combined = {reference.url: reference for reference in previous} if saved_patch == patch else {}
-    combined.update(imported)
+    combined[reference.url] = reference
     save_guides(db, league, patch, combined.values())
-    return len(imported)
+    return reference
 
 
 def save_guides(db, league, patch, references):
