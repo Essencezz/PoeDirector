@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.sqlite3
+*.db
+*.lnk
+.env
+.env.*
+.venv/
+venv/
+.streamlit/secrets.toml
+*.log
