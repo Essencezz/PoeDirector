@@ -38,6 +38,10 @@ def connect(path=None):
           league TEXT NOT NULL, patch TEXT NOT NULL, updated INTEGER NOT NULL, guides TEXT NOT NULL,
           PRIMARY KEY (league, patch)
         );
+        CREATE TABLE IF NOT EXISTS craft_ninja_builds (
+          league TEXT NOT NULL, url TEXT NOT NULL, class TEXT NOT NULL, build TEXT NOT NULL,
+          PRIMARY KEY (league, url)
+        );
         CREATE TABLE IF NOT EXISTS trade_search_filters (
           name TEXT PRIMARY KEY NOT NULL, url TEXT NOT NULL
         );

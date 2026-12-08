@@ -1,16 +1,15 @@
 import json
-from datetime import datetime
 from hashlib import sha256
-from urllib.parse import urlencode
 
 import streamlit as st
 
 from craft_simulator import (ATLAS_CLASSES, CraftState, MAGIC_ONLY, RARITY_LABELS, apply_outcome, available_actions,
                              grouped_mod_matches, load_pool_classes, load_pools, mod_id, mod_key, mod_label,
                              parse_item, pool_options, roll_pool)
-from craft_value import build_targets, matching_references, reachable_targets, recommend_action, step_value
-from craft_guides import (PATCH, GuideAccessDenied, add_guide_by_url, add_guide_from_text,
-                          patch_for_league, refresh_guides, saved_guides, search_guides)
+from craft_value import reachable_targets, recommend_action, step_value
+from ninja_builds import comparable_equipment
+
+from .ninja import show_ninja_builds
 
 
 def craft_translations(db):
@@ -28,45 +27,31 @@ def craft_translations(db):
     return {mod_key(label): russian[stat_id] for stat_id, label in english.items() if stat_id in russian}
 
 
-def show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key, guide_set):
+def show_craft_value(item, pool, translations, labels, state, actions, step_key, guide_set):
     with st.expander("Стоит ли докрафчивать?", expanded=True):
         tier_mode = st.checkbox("Успех — только T1", value=True, key=f"craft-value-tier-{step_key}")
-        references = matching_references(item.item_class, pool, state.mods, actions, tier_mode, guide_set)
+        references = {}
+        for build in guide_set:
+            for slot, affixes in comparable_equipment(build, item):
+                targets = {options[0] for _, options in grouped_mod_matches(affixes, pool, translations)
+                           if len(options) == 1}
+                if targets:
+                    references[(build.url, slot)] = (build, targets)
+        if not references:
+            st.info("Добавь билд выбранного класса с подходящей экипировкой, чтобы рассчитать шансы по его свойствам.")
+            return
         choice = st.selectbox(
-            "Эталон эндгейм-билда", ["auto", *references, "clipboard"],
-            format_func=lambda entry: {
-                "auto": "Подобрать автоматически", "clipboard": "Вставить предмет из билда",
-            }[entry] if isinstance(entry, str) else entry.name,
+            "Эталон эндгейм-билда", [None, *references],
+            format_func=lambda key: (
+                f"{references[key][0].name} · {key[1]}" if key else "Подобрать автоматически"
+            ),
             key=f"craft-reference-{step_key}",
         )
-        reference = (references[0] if references else None) if choice == "auto" else choice
-        if reference is None:
-            st.info("Для этого типа экипировки встроенного эталона пока нет. Можно вставить предмет из своего билда.")
-            return
-        if reference == "clipboard":
-            copied = st.text_area("Текст предмета из билда", key=f"craft-reference-item-{step_key}",
-                                  help="Подойдёт полный текст экипировки из гайда, PoB или игры.")
-            if not copied.strip():
-                return
-            try:
-                benchmark = parse_item(copied)
-            except ValueError as exc:
-                st.info(str(exc))
-                return
-            if pool_key not in pool_options(benchmark, pools, load_pool_classes()):
-                st.info("Для сравнения нужен предмет с тем же пулом модификаторов.")
-                return
-            matches = list(grouped_mod_matches(benchmark.affixes, pool, translations))
-            unresolved = [line for line, options in matches if len(options) != 1]
-            if unresolved:
-                st.caption("Требуют уточнения в эталоне · " + "; ".join(unresolved))
-            targets = {options[0] for _, options in matches if len(options) == 1}
-        else:
-            targets = build_targets(reference, item.item_class, pool)
-            st.link_button(reference.name, reference.url)
-        if not targets:
-            st.info("В эталоне пока нет распознанных явных свойств, пригодных для сравнения.")
-            return
+        if choice is None:
+            current = set(state.mods)
+            choice = max(references, key=lambda key: len(current & references[key][1]))
+        build, targets = references[choice]
+        st.link_button(build.name, build.url)
         present = targets.intersection(state.mods)
         missing = targets - present
         st.caption("Совпадают группы · " + ("; ".join(sorted({labels[key] for key in present})) or "—"))
@@ -109,88 +94,7 @@ def show_craft_value(item, pool_key, pool, pools, translations, labels, state, a
 
 
 def show_craft_calculator(db, league):
-    default_patch = patch_for_league(league)
-    if default_patch:
-        patch = default_patch
-    else:
-        patch = st.text_input("Патч гайдов", key=f"craft-guide-patch-{league}", placeholder="Например, 1.0").strip()
-    if st.button("Обновить эталоны", disabled=not PATCH.fullmatch(patch)):
-        with st.spinner("Загружаем гайды Mobalytics"):
-            try:
-                guides = refresh_guides(db, league, patch)
-            except ValueError as exc:
-                st.warning(f"{exc} Сохранённая подборка осталась доступна.")
-            else:
-                st.success(f"Загружено гайдов: {len(guides)}.")
-    with st.form("craft_guide_url"):
-        address = st.text_input("Ссылка на гайд Mobalytics")
-        add_guide = st.form_submit_button("Добавить гайд", disabled=not PATCH.fullmatch(patch))
-    with st.expander("Найти гайд по названию"):
-        with st.form("craft_guide_search"):
-            query = st.text_input("Название гайда или билда")
-            search = st.form_submit_button("Найти на Mobalytics", disabled=not PATCH.fullmatch(patch))
-        search_key = f"craft-guide-search-{league}-{patch}"
-        if search:
-            st.session_state.pop(search_key, None)
-            with st.spinner("Ищем гайд в каталоге"):
-                try:
-                    results, warning = search_guides(db, league, patch, query)
-                except ValueError as exc:
-                    st.warning(str(exc))
-                else:
-                    st.session_state[search_key] = query.strip(), results, warning
-        if saved_search := st.session_state.get(search_key):
-            term, results, warning = saved_search
-            if warning:
-                st.caption(warning)
-            if results:
-                chosen = st.selectbox("Найденные гайды", results, format_func=lambda entry: entry[0],
-                                      key=f"{search_key}-{term}")
-                if st.button("Добавить найденный гайд", key=f"{search_key}-add"):
-                    address = chosen[1]
-                    add_guide = True
-            else:
-                st.info("В доступной подборке совпадений нет.")
-            if warning or not results:
-                params = urlencode({"q": f"site:mobalytics.gg/poe-2 {term}"})
-                st.link_button("Поиск по Mobalytics в браузере", f"https://www.google.com/search?{params}")
-    blocked_key = f"craft-guide-denied-{league}-{patch}"
-    if add_guide:
-        st.session_state.pop(blocked_key, None)
-        with st.spinner("Загружаем гайд Mobalytics"):
-            try:
-                guide = add_guide_by_url(db, league, patch, address)
-            except GuideAccessDenied:
-                st.session_state[blocked_key] = address.strip()
-            except ValueError as exc:
-                st.warning(str(exc))
-            else:
-                st.success(f"Гайд добавлен: {guide.name}")
-    if blocked_address := st.session_state.get(blocked_key):
-        st.warning("Mobalytics отклонил запрос калькулятора (HTTP 403). Гайд можно добавить из текста.")
-        st.link_button("Открыть гайд в браузере", blocked_address)
-        with st.form("craft_guide_text"):
-            guide_text = st.text_area(
-                "Текст гайда",
-                help="Вставь название с патчем первой строкой, затем рекомендации по экипировке с названиями слотов.",
-            )
-            pasted = st.form_submit_button("Добавить из текста")
-        if pasted:
-            try:
-                guide = add_guide_from_text(db, league, patch, blocked_address, guide_text)
-            except ValueError as exc:
-                st.warning(str(exc))
-            else:
-                st.session_state.pop(blocked_key, None)
-                st.session_state["craft_guide_added"] = guide.name
-                st.rerun()
-    if name := st.session_state.pop("craft_guide_added", None):
-        st.success(f"Гайд добавлен: {name}")
-    version, updated, guide_set = saved_guides(db, league, patch)
-    updated_label = datetime.fromtimestamp(updated).strftime("%d.%m.%Y %H:%M") if updated else "встроенная подборка"
-    st.caption(f"Эталоны · {league} · патч {version} · {updated_label}")
-    if patch and version != patch:
-        st.caption("Пока используется подборка для другого патча.")
+    guide_set = show_ninja_builds(db, league)
     with st.form("craft_calculator"):
         clipboard = st.text_area("Текст предмета из игры", height=155,
                                  placeholder="В игре наведи курсор на предмет, нажми Ctrl+C и вставь текст сюда.")
@@ -292,8 +196,9 @@ def show_craft_calculator(db, league):
     if not actions:
         st.info("Для добавления нового свойства нет доступных исходов.")
         return
-    step_key = f"{item_key}-{len(history)}"
-    recommendation = show_craft_value(item, pool_key, pool, pools, translations, labels, state, actions, step_key, guide_set)
+    selected_class = st.session_state.get("craft-ninja-class", "Warrior")
+    step_key = f"{item_key}-{len(history)}-{league}-{selected_class}"
+    recommendation = show_craft_value(item, pool, translations, labels, state, actions, step_key, guide_set)
     if recommendation is None:
         action, chance = recommend_action(actions, mods.keys(), t1_only=True)
         if chance:
