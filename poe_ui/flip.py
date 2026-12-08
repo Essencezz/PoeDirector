@@ -6,6 +6,7 @@ from sources import stamp
 from storage import connect
 from ggg_flips import (
     DIVINE_ORB,
+    currency_icon,
     currency_name,
     historical_rates,
     latest_markets,
@@ -93,7 +94,10 @@ def ggg_flips(league, contact, auto):
             metrics = [("Вкладываешь", f"{spent:,}"), ("Расчётный итог", f"{spent + profit:,}"),
                        ("Прибыль", f"{profit:+,}")]
             metrics = [(title, value.replace(",", " ")) for title, value in metrics]
-            summary = "".join(f'<div><small>{title}</small><strong>{value}</strong>'
+            icon = currency_icon(base, icons)
+            art = (f'<img src="{escape(icon, quote=True)}" alt="" width="32" height="32">' if icon else "")
+            summary = "".join(f'<div><span class="route-summary-label">{title}</span>'
+                              f'<strong>{art}<span>{value}</span></strong>'
                               f'<span>{escape(label)}</span></div>' for title, value in metrics)
             st.markdown(f'<div class="route-summary">{summary}</div>', unsafe_allow_html=True)
             st.caption(f"Самая старая котировка: {(now - oldest) // 60} мин · {stamp(oldest)}"

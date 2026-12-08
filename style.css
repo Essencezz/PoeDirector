@@ -200,8 +200,13 @@
     border: 1px solid var(--scanner-border); border-radius: .75rem;
     background: var(--scanner-surface); overflow-wrap: anywhere;
 }
-.route-summary strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
-.route-summary small { color: var(--scanner-muted); }
+.route-summary strong {
+    display: flex; align-items: center; gap: .45rem;
+    font-size: 1.65rem; font-variant-numeric: tabular-nums;
+}
+.route-summary strong img { flex: 0 0 2rem; object-fit: contain; }
+.route-summary strong span { min-width: 0; }
+.route-summary-label { color: var(--scanner-ink); font-size: 1.15rem; font-weight: 650; }
 .route-summary > :last-child strong { color: #8fdbb2; }
 .copy-currency {
     color: inherit; font: inherit; text-align: start; background: transparent;
