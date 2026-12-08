@@ -2,7 +2,7 @@ from math import floor
 
 import streamlit as st
 
-from ninja_builds import CLASSES, league_slug, parse_build, ranked_builds, save_build
+from ninja_builds import CLASSES, league_slug, parse_build, ranked_builds, reference_builds, save_build
 
 
 def build_thresholds(builds, league, selected):
@@ -20,9 +20,9 @@ def build_thresholds(builds, league, selected):
         overrides[key] = st.session_state[key]
 
     if top:
-        st.caption(f"Рекомендация по лучшим импортированным билдам этого класса и лиги · {len(top)} в выборке.")
+        st.caption(f"Рекомендация по лучшим билдам этого класса и лиги · {len(top)} в выборке.")
     else:
-        st.caption("Пороги появятся после импорта билда с DPS и эффективным здоровьем.")
+        st.caption("Рекомендованные пороги появятся, когда будут доступны билды с DPS и эффективным здоровьем.")
     if any(key in overrides for key in keys) and st.button("Вернуть рекомендованные пороги", key=f"{scope}-reset"):
         for key in keys:
             overrides.pop(key, None)
@@ -46,7 +46,19 @@ def show_ninja_builds(db, league):
                 st.session_state["craft-ninja-class"] = key
                 st.rerun()
     label = CLASSES[selected][0]
-    with st.expander(f"Добавить билд · {label}"):
+    st.caption(f"{label} · {league} · уровень 95+")
+    try:
+        reviewed_on, references = reference_builds(league, selected)
+    except ValueError as exc:
+        st.warning(str(exc))
+        reviewed_on, references = None, []
+    if references:
+        st.caption(f"Подборка проверена {reviewed_on:%d.%m.%Y} · {len(references)} билдов. "
+                   "Порядок учитывает DPS и эффективное здоровье.")
+    else:
+        st.info("Готовой подборки для этого класса и лиги пока нет.")
+
+    with st.expander("Локальные билды и ручной импорт"):
         st.link_button("Открыть персонажей на poe.ninja", f"https://poe.ninja/poe2/builds/{league_slug(league)}")
         st.caption("Скопируй ссылку и код PoB из профиля персонажа 95+. Если в коде нет DPS или EHP, укажи их с профиля.")
         with st.form(f"craft-ninja-import-{league}-{selected}"):
@@ -64,12 +76,19 @@ def show_ninja_builds(db, league):
                 st.warning(str(exc))
             else:
                 st.success(f"Добавлен билд {build.name}.")
-    ranked, missing_stats = ranked_builds(db, league, selected)
+        local_builds, missing_stats = ranked_builds(db, league, selected)
+        use_local = bool(references and local_builds) and st.checkbox(
+            "Использовать локальные билды", key=f"craft-ninja-use-local-{league}-{selected}"
+        )
+        if missing_stats:
+            st.caption(f"Локальные билды без DPS или эффективного здоровья: {missing_stats}.")
+    ranked = local_builds if use_local or not references else references
+    if ranked and ranked is local_builds:
+        st.caption("Показаны локально добавленные билды.")
     with st.expander("Фильтры урона и выживаемости"):
         min_dps, min_ehp = build_thresholds(ranked, league, selected)
     builds = [build for build in ranked if build.dps >= min_dps and build.ehp >= min_ehp]
     if builds:
-        st.caption(f"{label} · {league} · уровень 95+. Порядок учитывает DPS и эффективное здоровье.")
         st.dataframe(
             [{"Персонаж": build.name, "Подкласс": build.ascendancy, "Уровень": build.level,
               "DPS": build.dps, "Эффективное здоровье": build.ehp, "Профиль": build.url}
@@ -77,8 +96,6 @@ def show_ninja_builds(db, league):
             hide_index=True,
             column_config={"Профиль": st.column_config.LinkColumn(display_text="Открыть")},
         )
-    else:
-        st.info(f"Для класса «{label}» пока нет импортированных билдов, подходящих под фильтры.")
-    if missing_stats:
-        st.caption(f"Без DPS или эффективного здоровья в экспорте: {missing_stats}. Такие билды вне рейтинга.")
+    elif ranked:
+        st.info("Ни один билд не проходит заданные пороги DPS и эффективного здоровья.")
     return builds

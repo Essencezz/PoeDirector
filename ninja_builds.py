@@ -5,6 +5,8 @@ import math
 import re
 import zlib
 from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
 
@@ -18,6 +20,7 @@ CLASSES = {
 }
 SIZE_LIMIT = 4_000_000
 PROFILE = re.compile(r"/poe2/builds/([\w-]+)/character/([^/]+)/([^/]+)/?", re.ASCII)
+REFERENCE_CATALOG = Path(__file__).with_name("ninja_reference_builds.json")
 
 
 @dataclass(frozen=True)
@@ -121,13 +124,38 @@ def ranked_builds(db, league, character_class, min_dps=0, min_ehp=0):
     rows = db.execute("SELECT build FROM craft_ninja_builds WHERE league=? AND class=?",
                       (league, character_class))
     builds = [Build(**json.loads(row[0])) for row in rows]
+    return rank_builds(builds, min_dps, min_ehp), sum(not (b.dps and b.ehp) for b in builds)
+
+
+def rank_builds(builds, min_dps=0, min_ehp=0):
     comparable = [b for b in builds if b.dps and b.ehp and b.dps >= min_dps and b.ehp >= min_ehp]
     if not comparable:
-        return [], sum(not (b.dps and b.ehp) for b in builds)
+        return []
     max_dps = max(b.dps for b in comparable)
     max_ehp = max(b.ehp for b in comparable)
     comparable.sort(key=lambda b: (-(b.dps / max_dps) * (b.ehp / max_ehp), -b.level, b.name.casefold()))
-    return comparable, sum(not (b.dps and b.ehp) for b in builds)
+    return comparable
+
+
+def reference_builds(league, character_class):
+    try:
+        catalog = json.loads(REFERENCE_CATALOG.read_text(encoding="utf-8"))
+        collection = catalog.get(league_slug(league), {}).get(character_class)
+        if collection is None:
+            return None, []
+        reviewed_on = date.fromisoformat(collection["reviewed_on"])
+        builds = {}
+        for entry in collection["builds"]:
+            dps, ehp = (float(entry.get(key, 0)) for key in ("dps", "ehp"))
+            if not all(math.isfinite(value) and value >= 0 for value in (dps, ehp)):
+                raise ValueError()
+            build = parse_build(entry["profile"], entry["export"], league, character_class, dps, ehp)
+            if not (build.dps and build.ehp):
+                raise ValueError()
+            builds[build.url] = build
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise ValueError("Не удалось прочитать готовую подборку билдов.") from exc
+    return reviewed_on, rank_builds(builds.values())
 
 
 def rare_affixes(raw):
