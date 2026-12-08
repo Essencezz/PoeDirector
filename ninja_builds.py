@@ -7,7 +7,7 @@ import zlib
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlencode, urlsplit
 from xml.etree import ElementTree
 
 
@@ -18,6 +18,19 @@ CLASSES = {
     "Huntress": ("Охотница", "arrow_upward"), "Druid": ("Друид", "park"),
     "Duelist": ("Дуэлянт", "swords"), "Shadow": ("Тень", "visibility_off"),
 }
+ASCENDANCIES = {
+    "Warrior": ("Titan", "Warbringer", "Smith of Kitava"),
+    "Ranger": ("Deadeye", "Pathfinder"),
+    "Witch": ("Infernalist", "Blood Mage", "Lich", "Abyssal Lich"),
+    "Sorceress": ("Stormweaver", "Chronomancer", "Disciple of Varashta"),
+    "Mercenary": ("Witchhunter", "Gemling Legionnaire", "Tactician"),
+    "Monk": ("Invoker", "Acolyte of Chayula", "Martial Artist"),
+    "Huntress": ("Amazon", "Ritualist", "Spirit Walker"),
+    "Druid": ("Oracle", "Shaman"),
+    "Duelist": ("Knight", "Master-at-Arms"),
+    "Shadow": ("Assassin", "Infiltrator"),
+}
+MIN_BUILD_LEVEL = 95
 SIZE_LIMIT = 4_000_000
 PROFILE = re.compile(r"/poe2/builds/([\w-]+)/character/([^/]+)/([^/]+)/?", re.ASCII)
 REFERENCE_CATALOG = Path(__file__).with_name("ninja_reference_builds.json")
@@ -41,6 +54,12 @@ def league_slug(league):
     base = "".join(word for word in words if word not in modes)
     selected_modes = {modes[word] for word in words if word in modes}
     return base + "".join(mode for mode in ("hc", "ssf") if mode in selected_modes)
+
+
+def build_search_url(league, character_class):
+    classes = ",".join((character_class, *ASCENDANCIES[character_class]))
+    query = urlencode({"class": classes, "min-level": MIN_BUILD_LEVEL})
+    return f"https://poe.ninja/poe2/builds/{league_slug(league)}?{query}"
 
 
 def decode_export(value):
@@ -82,8 +101,8 @@ def parse_build(profile, export, league, character_class, profile_dps=0, profile
     if build.get("className") != character_class:
         raise ValueError("Класс в экспорте отличается от выбранного.")
     level = build.get("level", "")
-    if not level.isdecimal() or not 95 <= int(level) <= 100:
-        raise ValueError("Нужен персонаж уровня 95–100.")
+    if not level.isdecimal() or not MIN_BUILD_LEVEL <= int(level) <= 100:
+        raise ValueError(f"Нужен персонаж уровня {MIN_BUILD_LEVEL}–100.")
     stats = {stat.get("stat"): stat.get("value", "") for stat in build.findall("PlayerStat")}
 
     def metric(*keys):

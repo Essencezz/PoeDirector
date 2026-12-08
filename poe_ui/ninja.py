@@ -2,7 +2,8 @@ from math import floor
 
 import streamlit as st
 
-from ninja_builds import CLASSES, league_slug, parse_build, rank_builds, ranked_builds, reference_builds, save_build
+from ninja_builds import (CLASSES, MIN_BUILD_LEVEL, build_search_url, parse_build, rank_builds, ranked_builds,
+                          reference_builds, save_build)
 
 
 def build_thresholds(builds, league, selected):
@@ -46,7 +47,7 @@ def show_ninja_builds(db, league):
                 st.session_state["craft-ninja-class"] = key
                 st.rerun()
     label = CLASSES[selected][0]
-    st.caption(f"{label} · {league} · уровень 95+")
+    st.caption(f"{label} · {league} · уровень {MIN_BUILD_LEVEL}+")
     try:
         reviewed_on, references = reference_builds(league, selected)
     except ValueError as exc:
@@ -56,8 +57,9 @@ def show_ninja_builds(db, league):
         st.caption(f"Готовая подборка проверена {reviewed_on:%d.%m.%Y}.")
 
     with st.expander("Добавить билд в подборку"):
-        st.link_button("Открыть персонажей на poe.ninja", f"https://poe.ninja/poe2/builds/{league_slug(league)}")
-        st.caption("Скопируй ссылку и код PoB из профиля персонажа 95+. Если в коде нет DPS или EHP, укажи их с профиля.")
+        st.link_button("Открыть персонажей на poe.ninja", build_search_url(league, selected))
+        st.caption(f"Скопируй ссылку и код PoB из профиля персонажа {MIN_BUILD_LEVEL}+. "
+                   "Если в коде нет DPS или EHP, укажи их с профиля.")
         with st.form(f"craft-ninja-import-{league}-{selected}"):
             profile = st.text_input("Ссылка на персонажа")
             export = st.text_area("Код Path of Building")
