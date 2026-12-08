@@ -29,7 +29,7 @@ def render_market(db, league, auto):
 
 
 def render_craft(db, league, auto):
-    show_craft_calculator(db)
+    show_craft_calculator(db, league)
 
 
 def market_update_option():
