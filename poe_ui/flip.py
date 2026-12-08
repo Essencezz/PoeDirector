@@ -97,7 +97,7 @@ def ggg_flips(league, contact, auto):
             icon = currency_icon(base, icons)
             art = (f'<img src="{escape(icon, quote=True)}" alt="" width="32" height="32">' if icon else "")
             summary = "".join(f'<div><span class="route-summary-label">{title}</span>'
-                              f'<strong>{art}<span>{value}</span></strong>'
+                              f'<strong><span>{value}</span>{art}</strong>'
                               f'<span>{escape(label)}</span></div>' for title, value in metrics)
             st.markdown(f'<div class="route-summary">{summary}</div>', unsafe_allow_html=True)
             st.caption(f"Самая старая котировка: {(now - oldest) // 60} мин · {stamp(oldest)}"
