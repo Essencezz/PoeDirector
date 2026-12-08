@@ -1,6 +1,38 @@
+from math import floor
+
 import streamlit as st
 
 from ninja_builds import CLASSES, league_slug, parse_build, ranked_builds, save_build
+
+
+def build_thresholds(builds, league, selected):
+    top = builds[:5]
+    suggested = (
+        floor(min(build.dps for build in top)),
+        floor(min(build.ehp for build in top)),
+    ) if top else (0, 0)
+    scope = f"craft-ninja-filters-{league}-{selected}"
+    labels = ("Минимальный DPS", "Минимальное эффективное здоровье")
+    keys = (f"{scope}-dps", f"{scope}-ehp")
+    overrides = st.session_state.setdefault("craft-ninja-threshold-overrides", {})
+
+    def remember(key):
+        overrides[key] = st.session_state[key]
+
+    if top:
+        st.caption(f"Рекомендация по лучшим импортированным билдам этого класса и лиги · {len(top)} в выборке.")
+    else:
+        st.caption("Пороги появятся после импорта билда с DPS и эффективным здоровьем.")
+    if any(key in overrides for key in keys) and st.button("Вернуть рекомендованные пороги", key=f"{scope}-reset"):
+        for key in keys:
+            overrides.pop(key, None)
+
+    values = []
+    for column, key, label, default in zip(st.columns(2), keys, labels, suggested):
+        st.session_state[key] = overrides.get(key, default)
+        values.append(column.number_input(label, min_value=0, step=1, key=key,
+                                          on_change=remember, args=(key,)))
+    return tuple(values)
 
 
 def show_ninja_builds(db, league):
@@ -32,11 +64,10 @@ def show_ninja_builds(db, league):
                 st.warning(str(exc))
             else:
                 st.success(f"Добавлен билд {build.name}.")
+    ranked, missing_stats = ranked_builds(db, league, selected)
     with st.expander("Фильтры урона и выживаемости"):
-        dps_column, ehp_column = st.columns(2)
-        min_dps = dps_column.number_input("Минимальный DPS", min_value=0, step=1000, value=0)
-        min_ehp = ehp_column.number_input("Минимальное эффективное здоровье", min_value=0, step=1000, value=0)
-    builds, missing_stats = ranked_builds(db, league, selected, min_dps, min_ehp)
+        min_dps, min_ehp = build_thresholds(ranked, league, selected)
+    builds = [build for build in ranked if build.dps >= min_dps and build.ehp >= min_ehp]
     if builds:
         st.caption(f"{label} · {league} · уровень 95+. Порядок учитывает DPS и эффективное здоровье.")
         st.dataframe(
