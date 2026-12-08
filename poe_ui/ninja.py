@@ -1,4 +1,5 @@
-from math import floor
+from math import ceil, floor
+from statistics import fmean
 
 import streamlit as st
 
@@ -57,7 +58,7 @@ def show_ninja_builds(db, league):
         st.caption(f"Готовая подборка проверена {reviewed_on:%d.%m.%Y}.")
 
     with st.expander("Добавить билд в подборку"):
-        st.link_button("Открыть персонажей на poe.ninja", build_search_url(league, selected))
+        search = st.container()
         st.caption(f"Скопируй ссылку и код PoB из профиля персонажа {MIN_BUILD_LEVEL}+. "
                    "Если в коде нет DPS или EHP, укажи их с профиля.")
         with st.form(f"craft-ninja-import-{league}-{selected}"):
@@ -81,6 +82,18 @@ def show_ninja_builds(db, league):
     local_urls = {build.url for build in local_builds}
     by_url = {build.url: build for build in [*references, *local_builds]}
     ranked = rank_builds(by_url.values())
+    with search:
+        average_dps = ceil(fmean(build.dps for build in ranked)) if ranked else 0
+        average_ehp = ceil(fmean(build.ehp for build in ranked)) if ranked else 0
+        st.link_button("Открыть персонажей на poe.ninja",
+                       build_search_url(league, selected, min_dps=average_dps, min_ehp=average_ehp))
+        if ranked:
+            dps_label = f"{average_dps:,}".replace(",", " ")
+            ehp_label = f"{average_ehp:,}".replace(",", " ")
+            st.caption(f"Пороги в ссылке по средним из подборки · билдов {len(ranked)} · "
+                       f"DPS ≥ {dps_label} · эффективное здоровье ≥ {ehp_label}.")
+        else:
+            st.caption("Пороги DPS и эффективного здоровья появятся, когда в подборке будут обе метрики.")
     with st.expander("Фильтры урона и выживаемости"):
         min_dps, min_ehp = build_thresholds(ranked, league, selected)
     builds = [build for build in ranked if build.dps >= min_dps and build.ehp >= min_ehp]

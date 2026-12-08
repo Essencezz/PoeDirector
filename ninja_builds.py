@@ -56,10 +56,14 @@ def league_slug(league):
     return base + "".join(mode for mode in ("hc", "ssf") if mode in selected_modes)
 
 
-def build_search_url(league, character_class):
+def build_search_url(league, character_class, *, min_dps=0, min_ehp=0):
     classes = ",".join((character_class, *ASCENDANCIES[character_class]))
-    query = urlencode({"class": classes, "min-level": MIN_BUILD_LEVEL})
-    return f"https://poe.ninja/poe2/builds/{league_slug(league)}?{query}"
+    query = {"class": classes, "min-level": MIN_BUILD_LEVEL}
+    if min_dps:
+        query["min-dps"] = min_dps
+    if min_ehp:
+        query["min-ehp"] = min_ehp
+    return f"https://poe.ninja/poe2/builds/{league_slug(league)}?{urlencode(query)}"
 
 
 def decode_export(value):
