@@ -214,7 +214,10 @@
 }
 .copy-currency:hover, .copy-currency:focus-visible { background: #383c46; }
 .scanner-step.active-step { border-color: var(--scanner-accent); box-shadow: inset 3px 0 var(--scanner-accent); }
-.exchange-card small { color: var(--scanner-accent); }
+.exchange-card .scanner-step {
+    font-size: clamp(1.2rem, 1.1rem + .55vw, 1.5rem);
+}
+.exchange-card > small { color: var(--scanner-accent); font-size: 1rem; }
 
 .st-key-compact-navigation { display: none; }
 @media (min-width: 768px) {
@@ -263,7 +266,7 @@ button[data-testid="stBaseButton-primary"] :is(p, span) { color: inherit; }
 
 .copy-currency > small {
     display: block; margin-bottom: .2rem; color: var(--scanner-muted);
-    font-size: .8rem; font-weight: 500;
+    font-size: 1.05rem; font-weight: 600;
 }
 .copy-currency .scanner-step-amount { font-variant-numeric: tabular-nums; }
 .copy-currency:focus-visible, [data-testid="stApp"] button:focus-visible {
