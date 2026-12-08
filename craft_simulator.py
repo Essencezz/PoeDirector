@@ -207,6 +207,22 @@ def mod_matches(text, pool, translations=None):
     )]
 
 
+def grouped_mod_matches(lines, pool, translations):
+    remaining = iter(lines)
+    line = next(remaining, None)
+    while line is not None:
+        following = next(remaining, None)
+        if following is not None:
+            combined = f"{line}, {following}"
+            options = mod_matches(combined, pool, translations)
+            if len(options) == 1:
+                yield combined, options
+                line = next(remaining, None)
+                continue
+        yield line, mod_matches(line, pool, translations)
+        line = following
+
+
 @lru_cache(maxsize=1)
 def load_catalog():
     catalog = json.loads(POOL_PATH.read_text(encoding="utf-8-sig"))
@@ -278,10 +294,11 @@ def available_actions(state):
             (label, 1), (f"Большая {label.lower()}", greater), (f"Совершенная {label.lower()}", perfect),
         ) if floor <= state.level)
     if state.rarity == "rare" and state.item_class not in ATLAS_CLASSES:
-        actions.extend((
-            ("Сфера возвышения + Omen of Sinistral Exaltation", "rare", 1, "PREFIX"),
-            ("Сфера возвышения + Omen of Dextral Exaltation", "rare", 1, "SUFFIX"),
-        ))
+        for name, rarity, floor, _ in tuple(actions):
+            actions.extend((
+                (f"{name} + Omen of Sinistral Exaltation", rarity, floor, "PREFIX"),
+                (f"{name} + Omen of Dextral Exaltation", rarity, floor, "SUFFIX"),
+            ))
     return actions
 
 
