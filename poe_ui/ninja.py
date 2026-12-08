@@ -2,7 +2,7 @@ from math import floor
 
 import streamlit as st
 
-from ninja_builds import CLASSES, league_slug, parse_build, ranked_builds, reference_builds, save_build
+from ninja_builds import CLASSES, league_slug, parse_build, rank_builds, ranked_builds, reference_builds, save_build
 
 
 def build_thresholds(builds, league, selected):
@@ -53,12 +53,9 @@ def show_ninja_builds(db, league):
         st.warning(str(exc))
         reviewed_on, references = None, []
     if references:
-        st.caption(f"Подборка проверена {reviewed_on:%d.%m.%Y} · {len(references)} билдов. "
-                   "Порядок учитывает DPS и эффективное здоровье.")
-    else:
-        st.info("Готовой подборки для этого класса и лиги пока нет.")
+        st.caption(f"Готовая подборка проверена {reviewed_on:%d.%m.%Y}.")
 
-    with st.expander("Локальные билды и ручной импорт"):
+    with st.expander("Добавить билд в подборку"):
         st.link_button("Открыть персонажей на poe.ninja", f"https://poe.ninja/poe2/builds/{league_slug(league)}")
         st.caption("Скопируй ссылку и код PoB из профиля персонажа 95+. Если в коде нет DPS или EHP, укажи их с профиля.")
         with st.form(f"craft-ninja-import-{league}-{selected}"):
@@ -75,27 +72,30 @@ def show_ninja_builds(db, league):
             except ValueError as exc:
                 st.warning(str(exc))
             else:
-                st.success(f"Добавлен билд {build.name}.")
+                st.success(f"Билд {build.name} сохранён на этом компьютере.")
         local_builds, missing_stats = ranked_builds(db, league, selected)
-        use_local = bool(references and local_builds) and st.checkbox(
-            "Использовать локальные билды", key=f"craft-ninja-use-local-{league}-{selected}"
-        )
         if missing_stats:
-            st.caption(f"Локальные билды без DPS или эффективного здоровья: {missing_stats}.")
-    ranked = local_builds if use_local or not references else references
-    if ranked and ranked is local_builds:
-        st.caption("Показаны локально добавленные билды.")
+            st.caption(f"Добавленные билды без DPS или эффективного здоровья пока вне рейтинга · {missing_stats}.")
+    local_urls = {build.url for build in local_builds}
+    by_url = {build.url: build for build in [*references, *local_builds]}
+    ranked = rank_builds(by_url.values())
     with st.expander("Фильтры урона и выживаемости"):
         min_dps, min_ehp = build_thresholds(ranked, league, selected)
     builds = [build for build in ranked if build.dps >= min_dps and build.ehp >= min_ehp]
     if builds:
+        if len(builds) < len(ranked):
+            st.caption(f"По порогам DPS и эффективного здоровья показано {len(builds)} из {len(ranked)}.")
         st.dataframe(
             [{"Персонаж": build.name, "Подкласс": build.ascendancy, "Уровень": build.level,
-              "DPS": build.dps, "Эффективное здоровье": build.ehp, "Профиль": build.url}
+              "DPS": build.dps, "Эффективное здоровье": build.ehp,
+              "Источник": "Добавлен вручную" if build.url in local_urls else "Готовая подборка",
+              "Профиль": build.url}
              for build in builds],
             hide_index=True,
             column_config={"Профиль": st.column_config.LinkColumn(display_text="Открыть")},
         )
     elif ranked:
         st.info("Ни один билд не проходит заданные пороги DPS и эффективного здоровья.")
+    else:
+        st.info("Для этого класса и лиги пока нет эталонных билдов с обеими метриками.")
     return builds
