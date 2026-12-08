@@ -211,6 +211,7 @@ def trade_base_input():
         css="""
             label { display: block; font-size: .875rem; }
             input {
+                height: var(--control-height, 2.5rem);
                 display: block; box-sizing: border-box; width: 100%; margin-top: .35rem;
                 padding: .6rem; font: inherit; color: var(--st-text-color);
                 background: var(--st-secondary-background-color);

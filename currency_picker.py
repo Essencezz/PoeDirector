@@ -31,11 +31,25 @@ def pick_currency(label, choices, default=0, *, key, names=None, icons=None):
                 padding: .4rem .6rem;
             }
             summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .45rem; }
+            summary {
+                box-sizing: border-box; min-height: var(--control-height, 2.5rem);
+                padding-block: .2rem;
+            }
+            summary span { min-width: 0; overflow-wrap: anywhere; }
+            @media (prefers-reduced-motion: no-preference) {
+                details[open] .picker-panel { animation: reveal-options 140ms ease-out; }
+                summary::after { transition: transform 140ms ease; }
+                details[open] summary::after { transform: rotate(180deg); }
+            }
+            @keyframes reveal-options {
+                from { opacity: .55; transform: translateY(-3px); }
+                to { opacity: 1; transform: translateY(0); }
+            }
             summary::-webkit-details-marker { display: none; }
             summary::after { content: '▾'; margin-inline-start: auto; }
             .picker-panel { margin-top: .3rem; }
             .picker-panel input {
-                box-sizing: border-box; width: 100%; padding: .45rem;
+                box-sizing: border-box; width: 100%; min-height: var(--control-height, 2.5rem); padding: .35rem .6rem;
                 color: inherit; background: var(--st-background-color);
                 border: 1px solid rgba(128, 128, 128, .45); border-radius: .35rem;
             }
@@ -48,7 +62,7 @@ def pick_currency(label, choices, default=0, *, key, names=None, icons=None):
             button:hover, button:focus-visible, button[aria-pressed=true] {
                 background: var(--st-background-color);
             }
-            img { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; }
+            img { width: 1.65rem; height: 1.65rem; object-fit: contain; flex-shrink: 0; }
         """,
         js="""
             export default function ({parentElement, data, setStateValue}) {

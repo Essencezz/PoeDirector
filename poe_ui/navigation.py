@@ -68,18 +68,16 @@ def render_application(db):
     if st.query_params.get("tab") != active:
         st.query_params["tab"] = active
     screen = SCREENS[active]
-    st.markdown(f'<header class="scanner-heading"><span>PoeDirector</span><h1>{screen.title}</h1></header>',
-                unsafe_allow_html=True)
+    with st.container(key=f"heading-{active}"):
+        st.markdown(f'<header class="scanner-heading"><h1>{screen.title}</h1></header>',
+                    unsafe_allow_html=True)
     with st.sidebar.container(key="league-panel"):
         league = choose_market_league(db)
     with st.sidebar.container(key="section-navigation"):
         for key in SCREENS:
             if key != "settings":
                 navigation_button(key, active, "market-nav")
-    auto = False
-    if screen.uses_market_updates:
-        with st.sidebar.container(key="market-options"):
-            auto = market_update_option()
+    auto = screen.uses_market_updates and st.session_state.get("auto_update_ggg", True)
     with st.sidebar.container(key="navigation-footer"):
         navigation_button("settings", active, "market-nav")
     with st.container(key="compact-navigation"):
