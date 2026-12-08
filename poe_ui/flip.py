@@ -6,6 +6,7 @@ from sources import stamp
 from storage import connect
 from ggg_flips import (
     DIVINE_ORB,
+    PRICE_HISTORY_HOURS,
     currency_icon,
     currency_name,
     historical_rates,
@@ -17,7 +18,7 @@ from theoretical import ranked_routes
 from .routes import show_exchange_card
 from .market_data import market_catalog
 from .charts import show_expanded_price_chart, show_hourly_chart
-from .refresh import refresh_ggg_hours
+from .refresh import history_revision, poll_history
 
 
 @st.cache_data(max_entries=32, show_spinner=False)
@@ -26,29 +27,27 @@ def best_ggg_routes(edges, base, capital):
 
 
 def ggg_flips(league, contact, auto):
-    @st.fragment(run_every=15 if auto else None)
-    def refresh():
-        with closing(connect()) as db:
-            now = int(time.time())
-            boundary = now // 3600 * 3600
-            hours = [boundary - offset * 3600 for offset in range(1, 4)]
-            if auto:
-                refresh_ggg_hours(db, league, contact, now, boundary, hours)
+    boundary = int(time.time()) // 3600 * 3600
 
-            markets = latest_markets(db, league, hours[-1], boundary)
+    @st.fragment
+    def refresh():
+        now = int(time.time())
+        with closing(connect()) as db:
+            hours = [boundary - offset * 3600 for offset in range(1, 4)]
+
             if error := st.session_state.get("ggg_flip_error"):
                 st.warning(f"Ошибка обновления GGG: {error}")
             route_key = f"follow-route:{league}"
             cursor_key = f"follow-step:{league}"
             active = st.session_state.get(route_key)
+            markets = latest_markets(db, league, hours[-1], boundary) if not active else []
+            if not active and not markets:
+                st.info("Нет сохранённых часовых данных для этой лиги.")
+                return
             names, icons = market_catalog()
             if active:
                 base, capital, final, spent, steps = active
             else:
-                if not markets:
-                    st.info("Нет сохранённых часовых данных для этой лиги.")
-                    return
-
                 currencies = sorted({row[key] for row in markets for key in ("item", "unit")},
                                     key=lambda item: (currency_name(item, names).casefold(), item))
                 default = next((i for i, item in enumerate(currencies)
@@ -135,3 +134,7 @@ def ggg_flips(league, contact, auto):
                     step_chart(index)
 
     refresh()
+    if auto:
+        with closing(connect()) as db:
+            revision = history_revision(db, league, boundary, PRICE_HISTORY_HOURS)
+        poll_history(league, contact, boundary, PRICE_HISTORY_HOURS, revision)

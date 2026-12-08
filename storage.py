@@ -19,6 +19,8 @@ def connect(path=None):
     db = sqlite3.connect(path if path is not None else default_database())
     db.row_factory = sqlite3.Row
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ggg_checks (league TEXT PRIMARY KEY, checked INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS quotes (
           id INTEGER PRIMARY KEY, league TEXT, give TEXT, get TEXT,
           pay INTEGER, receive INTEGER, lots INTEGER, gold INTEGER, seen INTEGER
@@ -29,6 +31,7 @@ def connect(path=None):
           unit TEXT, name TEXT, price REAL, volume REAL, raw TEXT,
           PRIMARY KEY (league, source, seen, category, item, unit)
         );
+        CREATE INDEX IF NOT EXISTS stats_league_source_hour ON stats(league, source, seen);
         CREATE TABLE IF NOT EXISTS cache (
           url TEXT PRIMARY KEY, body TEXT, etag TEXT, received INTEGER, until INTEGER
         );
@@ -67,3 +70,13 @@ def connect(path=None):
                 raise
     return db
 
+
+def preference(db, name, default=""):
+    row = db.execute("SELECT value FROM preferences WHERE name=?", (name,)).fetchone()
+    return row[0] if row else default
+
+
+def save_preference(db, name, value):
+    if preference(db, name, None) != value:
+        with db:
+            db.execute("INSERT OR REPLACE INTO preferences VALUES (?, ?)", (name, value))

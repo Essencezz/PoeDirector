@@ -1,4 +1,5 @@
 import json
+from functools import lru_cache
 from hashlib import sha256
 
 import streamlit as st
@@ -12,15 +13,20 @@ from ninja_builds import comparable_equipment
 from .ninja import show_ninja_builds
 
 
+@lru_cache(maxsize=2)
+def explicit_trade_stats(body):
+    groups = json.loads(body)["result"] if body else ()
+    return {entry["id"]: entry["text"] for group in groups for entry in group["entries"]
+            if entry["type"] == "explicit"}
+
+
 def craft_translations(db):
     texts = []
     for host in ("www.pathofexile.com", "ru.pathofexile.com"):
         row = db.execute("SELECT body FROM cache WHERE url = ?",
                          (f"https://{host}/api/trade2/data/stats",)).fetchone()
         try:
-            groups = json.loads(row[0])["result"] if row else ()
-            texts.append({entry["id"]: entry["text"] for group in groups for entry in group["entries"]
-                          if entry["type"] == "explicit"})
+            texts.append(explicit_trade_stats(row[0] if row else None))
         except (ValueError, KeyError, TypeError):
             return {}
     english, russian = texts

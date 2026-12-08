@@ -198,8 +198,8 @@ def route_price_history(db, league, legs, boundary):
         history.append(prices)
     return history
 
-def popular_price_history(db, league, boundary, limit=10):
-    cutoff = boundary - PRICE_HISTORY_HOURS * 3600
+def popular_price_history(db, league, boundary, limit=10, *, hours=PRICE_HISTORY_HOURS):
+    cutoff = boundary - hours * 3600
     markets = db.execute("""
         SELECT item, unit, seen, raw FROM stats
         WHERE league=? AND source='GGG' AND seen>=? AND seen<?
@@ -233,5 +233,9 @@ def popular_price_history(db, league, boundary, limit=10):
             for currency in (item, unit):
                 turnover[currency] = turnover.get(currency, 0) + volume
 
+    if limit is None:
+        for rates in hourly.values():
+            for item, _ in rates:
+                history.setdefault(item, [])
     ranked = sorted(history, key=lambda item: (-turnover.get(item, 0), item))
     return [(item, history[item]) for item in ranked[:limit]]

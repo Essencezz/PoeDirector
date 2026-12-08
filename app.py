@@ -14,6 +14,6 @@ background = Path(__file__).with_name("mountain-village.webp")
 if background.is_file():
     encoded = base64.b64encode(background.read_bytes()).decode("ascii")
     style += f'\n:root {{ --scanner-background: url("data:image/webp;base64,{encoded}"); }}'
-st.markdown(f"<style>{style}</style>", unsafe_allow_html=True)
+st.html(f"<style>{style}</style>")
 with closing(connect()) as database:
     render_application(database)

@@ -46,13 +46,15 @@ def show_hourly_chart(label, unit, points, boundary, hours, height, *, show_chan
     first_date = datetime.fromtimestamp(points[0][0], timezone.utc).strftime(date_format)
     last_date = datetime.fromtimestamp(points[-1][0], timezone.utc).strftime(date_format)
     dates = first_date if first_date == last_date else f"{first_date} — {last_date}"
+    tick_step = 1 if hours <= 7 else 3 if hours <= 25 else 24
+    tick_format = "%d.%m" if hours > 25 else "%H:%M"
     chart = alt.Chart(alt.Data(values=values)).mark_line(
         color=color, point=alt.OverlayMarkDef(color=color, filled=True),
     ).encode(
         x=alt.X("hour_offset:Q", title=f"{dates} · UTC",
-                axis=alt.Axis(values=list(range(0, hours, 1 if hours <= 6 else 3)),
+                axis=alt.Axis(values=list(range(0, hours, tick_step)),
                               titleAnchor="start",
-                              labelExpr=f"utcFormat({cutoff * 1000} + datum.value * 3600000, '%H:%M')"),
+                              labelExpr=f"utcFormat({cutoff * 1000} + datum.value * 3600000, '{tick_format}')"),
                 scale=alt.Scale(domain=[0, hours], nice=False)),
         order=alt.Order("hour_offset:Q"),
         detail=alt.Detail("segment:N"),
