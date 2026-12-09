@@ -6,7 +6,7 @@ on:
       - 'app-v*'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: poedirector-windows-releases
@@ -36,5 +36,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish signed installer and feed
         env:
-          GH_TOKEN: ${{ secrets.POEDIRECTOR_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/publish-windows-release.ps1 -Tag $env:GITHUB_REF_NAME
