@@ -1,0 +1,22 @@
+[workspace]
+members = [".", "crates/poe-core"]
+resolver = "2"
+
+[package]
+name = "poe-director"
+version = "0.1.0"
+description = "PoE 2 Market Scanner & Craft Director"
+edition = "2021"
+
+[lib]
+name = "poe_director_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+poe-core = { path = "crates/poe-core" }
