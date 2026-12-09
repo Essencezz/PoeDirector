@@ -307,6 +307,8 @@ async fn replay_flip_route(
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            #[cfg(windows)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             let db_path = resolve_db_path(app)?;
             open_db(&db_path).map_err(|e| e.to_string())?;
             let http = build_http_client().map_err(|e| e.to_string())?;

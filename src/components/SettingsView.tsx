@@ -1,3 +1,4 @@
+import { AppUpdates } from "./AppUpdates";
 import { RefreshCw } from "lucide-react";
 import type { AppSettings, MarketStatus } from "../lib/tauri";
 
@@ -146,6 +147,7 @@ export function SettingsView({
           </div>
         </div>
       </section>
+      <AppUpdates />
     </div>
   );
 }

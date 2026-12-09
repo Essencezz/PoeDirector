@@ -4,18 +4,34 @@
 
 ## Запуск в Windows
 
-Дважды щёлкните `PoeDirector.vbs` в Проводнике. Лаунчер открывает `src-tauri\target\windows\PoeDirector.exe`. Для запуска нужен Microsoft Edge WebView2 Runtime. История и настройки хранятся в `%LOCALAPPDATA%\PoeDirector\market.sqlite3`.
+Один раз запустите установщик `PoeDirector_<версия>_x64-setup.exe`. Затем открывайте PoeDirector из меню «Пуск». В разделе «Настройки» нажмите «Проверить обновления» и, если версия доступна, «Установить». Приложение проверит подпись и запустит установщик обновления.
+
+Windows-сборка использует Microsoft Edge WebView2 Runtime. История и настройки хранятся в `%LOCALAPPDATA%\PoeDirector\market.sqlite3`.
 
 Для сборки из исходников нужны Node.js, Rust MSVC и Visual Studio Build Tools с инструментами C++. Выполните из папки проекта в PowerShell:
 
 ```powershell
 npm ci
-npm run tauri build
-New-Item -ItemType Directory -Force src-tauri/target/windows
-Copy-Item src-tauri/target/release/poe-director.exe src-tauri/target/windows/PoeDirector.exe
+$env:TAURI_SIGNING_PRIVATE_KEY = 'C:\path\to\updater.key'
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = 'пароль ключа'
+npm run tauri build -- --bundles nsis
 ```
 
+Готовый установщик находится в `src-tauri/target/release/bundle/nsis`. Подписывайте сборки ключом, чей публичный ключ записан в `src-tauri/tauri.conf.json`.
+
 Для разработки используйте `npm run tauri dev` в Windows. Команда `npm run dev` запускает браузерное превью без локальной базы.
+
+## Публикация обновлений
+
+Workflow `.github/workflows/windows-release.yml` собирает Windows x64 по тегу `app-v<версия>`. Он читает адрес канала из `plugins.updater.endpoints` в `src-tauri/tauri.conf.json`. Для доставки через GitHub Releases настройте отдельный доступный для скачивания репозиторий установщиков.
+
+В Secrets исходного репозитория добавьте:
+
+- `TAURI_SIGNING_PRIVATE_KEY` — содержимое приватного ключа обновлений.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — пароль этого ключа.
+- `POEDIRECTOR_RELEASE_TOKEN` — токен с правом записи Contents только в репозиторий установщиков.
+
+Храните резервную копию приватного ключа и пароля отдельно. Для следующего выпуска поднимите версию в `src-tauri/tauri.conf.json`, создайте соответствующий тег и отправьте его в исходный репозиторий. Workflow загрузит установщик, подпись и `latest.json` в черновик, затем опубликует релиз. Приложение скачивает публичные файлы без учётных данных.
 
 ## Экраны
 

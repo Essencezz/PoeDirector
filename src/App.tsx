@@ -274,12 +274,12 @@ export default function App() {
             <FlipView key={effectiveLeague} league={effectiveLeague} refreshNonce={refreshNonce}
               utc={settings?.use_utc ?? false} active={activeSection === "flip"} />
           </div>}
-          {activeSection === "settings" && settings && (
+          {visited.has("settings") && settings && <div hidden={activeSection !== "settings"}>
             <SettingsView settings={settings} league={effectiveLeague} marketStatus={marketStatus}
               refreshing={refreshingGgg} feedback={feedback}
               onUpdateSettings={handleUpdateSettings}
               onCheckNow={() => void handleRefreshGgg()} />
-          )}
+          </div>}
           {visited.has("market") && <div hidden={activeSection !== "market"}>
             <MarketView league={effectiveLeague} refreshNonce={refreshNonce} utc={settings?.use_utc ?? false}
               period={marketPeriod} setPeriod={setMarketPeriod} active={activeSection === "market"} />

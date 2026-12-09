@@ -25,9 +25,25 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5OEI2RDg4QUIwNDVBODAKUldTQVdnU3JpRzJMMlhCNzZMSHVZeStzMVpYa0FjZkxjbW84T0F6WjREUWxRZFhaZi91QXBpWjMK",
+      "endpoints": [
+        "https://github.com/Essencezz/PoeDirector-Releases/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
