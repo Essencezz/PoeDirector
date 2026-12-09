@@ -1,0 +1,14 @@
+{
+  "identifier": "updater",
+  "description": "Check for and install signed Windows updates",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "permissions": [
+    "updater:allow-check",
+    "updater:allow-download-and-install"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PoeDirector",
+  "version": "0.1.0",
+  "identifier": "com.poedirector.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "PoeDirector",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 360,
+        "minHeight": 320
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5OEI2RDg4QUIwNDVBODAKUldTQVdnU3JpRzJMMlhCNzZMSHVZeStzMVpYa0FjZkxjbW84T0F6WjREUWxRZFhaZi91QXBpWjMK",
+      "endpoints": [
+        "https://github.com/Essencezz/PoeDirector/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

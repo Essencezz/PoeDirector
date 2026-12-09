@@ -1,10 +1,12 @@
 Option Explicit
-Dim sh, fs, folder, launcher, result, q, log
+Dim sh, fs, folder, executable, quote
 Set sh = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 folder = fs.GetParentFolderName(WScript.ScriptFullName)
-launcher = fs.BuildPath(folder, "Start-Market-Scanner.cmd")
-log = fs.BuildPath(sh.ExpandEnvironmentStrings("%TEMP%"), "PoeDirector-startup.log")
-q = Chr(34)
-result = sh.Run("cmd.exe /d /s /c " & q & q & launcher & q & " --no-pause > " & q & log & q & " 2>&1" & q, 0, True)
-If result <> 0 Then MsgBox "PoeDirector could not start. See " & log, vbCritical, "PoeDirector"
+executable = fs.BuildPath(folder, "src-tauri\target\windows\PoeDirector.exe")
+quote = Chr(34)
+If Not fs.FileExists(executable) Then
+    MsgBox "Windows build missing. Follow the build instructions in README.md.", vbCritical, "PoeDirector"
+    WScript.Quit 1
+End If
+sh.Run quote & executable & quote, 1, False

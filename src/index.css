@@ -1,0 +1,126 @@
+@import "tailwindcss";
+@import "./theme.css";
+@import "./flip-route.css";
+
+:root {
+  --scanner-bg: #171614;
+  --scanner-surface: #20232b;
+  --scanner-border: #383c46;
+  --scanner-ink: #f2f0ec;
+  --scanner-muted: #b1b5c0;
+  --scanner-accent: #efb571;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--scanner-bg);
+    color: var(--scanner-ink);
+    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+
+
+.director { display: flex; height: 100dvh; --scanner-background: url("../mountain-village.webp"); }
+.director-main { flex: 1; min-width: 0; overflow: auto; }
+.director-main main { margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.scanner-heading h1 { font-weight: 700; color: #f6c58d; }
+.director-sidebar { flex: 0 0 min(300px, 76vw); display: flex; flex-direction: column; padding: 1rem 1.25rem .75rem; gap: 1rem; overflow-y: auto; background: #1b1e25; border-right: 1px solid var(--scanner-border); }
+.sidebar-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; font-size: 1.15rem; letter-spacing: -.025em; }
+.director-sidebar button { display: flex; align-items: center; justify-content: center; gap: .5rem; border: 1px solid #494d57; border-radius: .5rem; cursor: pointer; }
+.sidebar-brand { display: flex; align-items: center; gap: .5rem; }
+.sidebar-brand img { width: 1.5rem; height: 1.5rem; flex: none; }
+.sidebar-heading button { padding: .3rem; border-color: transparent; color: var(--scanner-muted); }
+.director-sidebar label { display: grid; gap: .45rem; font-size: .875rem; }
+.director-sidebar select { width: 100%; height: 2.5rem; background: #15171d; border-radius: .5rem; border: 1px solid #494d57; padding-inline: .5rem; }
+.director-sidebar nav { display: grid; }
+.director-sidebar nav button { border-color: transparent; }
+.director-sidebar button:hover { background: #292e38; }
+.director-sidebar .market-freshness button { background: #2b2f39; }
+.director-sidebar .navigation-footer button { justify-content: center; width: 100%; }
+.director-sidebar button[aria-current] { background: #efb571; border-color: #efb571; color: #21190f; }
+.compact .director-sidebar { flex-basis: 3.75rem; padding-inline: .35rem; }
+.compact .director-sidebar :is(.sidebar-brand, .league-panel, .market-freshness, nav span, .navigation-footer span) { display: none; }
+.compact .director-sidebar button { justify-content: center !important; margin-inline: auto; }
+.settings-toggle { justify-content: flex-end; flex-direction: row-reverse; width: fit-content; gap: .5rem; }
+.settings-toggle input { appearance: none; position: relative; width: 2rem; height: 1rem; border-radius: 1rem; background: #505158; }
+.settings-toggle input:checked { background: var(--scanner-accent); }
+.settings-toggle input::before { content: ""; position: absolute; inset: 2px auto 2px 2px; aspect-ratio: 1; border-radius: 50%; background: white; }
+.settings-toggle input:checked::before { left: auto; right: 2px; }
+@font-face {
+  font-family: "Source Sans";
+  src: url("./assets/SourceSansVF.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+.director { font-family: "Source Sans", sans-serif; }
+.settings-launch h3, .settings-market h3 { padding-top: .65rem; }
+
+.ported-screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.ported-screen :is(form, details, .ported-market-row) { border: 1px solid var(--scanner-border); border-radius: .75rem; background: var(--scanner-surface); padding: .75rem; }
+.ported-screen form, .ported-screen label { display: grid; gap: .5rem; }
+.ported-screen label { font-size: .875rem; }
+.ported-screen :is(textarea, input:not([type="checkbox"]), select) { min-width: 0; border-radius: .5rem; background: #252932; padding: .5rem .75rem; }
+.ported-screen textarea { min-height: 155px; }
+.ported-screen :is(button, summary) { cursor: pointer; }
+.ported-screen button { min-height: 2.5rem; padding-inline: .75rem; border: 1px solid var(--scanner-border); border-radius: .5rem; }
+.ported-screen .ported-primary { justify-self: start; background: var(--scanner-accent); color: #21190f; }
+.ported-tabs { display: flex; border-bottom: 1px solid var(--scanner-border); }
+.ported-tabs button { border: 0; border-radius: 0; }
+.ported-tabs [aria-selected="true"] { color: var(--scanner-accent); border-bottom: 2px solid; }
+.ported-period { display: flex; gap: .25rem; margin-top: .5rem; }
+.ported-period [aria-pressed="true"] { color: var(--scanner-accent); border-color: currentColor; }
+.ported-info { background: #1e2f46; padding: .8rem 1rem; border-radius: .5rem; }
+.ported-market-filters { display: grid; grid-template-columns: 2fr 2fr 1fr; align-items: end; gap: 1rem; }
+.ported-market-filters .ported-check { display: flex; align-items: center; min-height: 2.5rem; }
+@container (max-width: 44rem) {
+  .ported-market-filters { grid-template-columns: 1fr; }
+  .market-currency-row { flex-wrap: wrap; gap: .35rem; }
+  .market-currency-row > .scanner-currency { flex: 1 1 calc(100% - 3rem); }
+  .market-currency-row > .market-currency-price { margin-inline-start: 0; }
+  .market-chart small { overflow-wrap: anywhere; }
+}
+.market-chart { margin-top: .75rem; color: var(--scanner-muted); }
+.market-chart svg { width: 100%; max-height: 230px; }
+.market-chart svg text { fill: currentColor; font-size: 12px; }
+.trade-result { display: grid; gap: .75rem; margin-top: 1rem; }
+.trade-result a { text-decoration: underline; }
+.trade-result code { overflow-wrap: anywhere; }
+.ninja-builds { margin-top: 1rem; min-width: 0; }
+.ninja-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: .5rem; }
+.ninja-table { overflow-x: auto; }
+.ninja-table table { width: 100%; border-collapse: collapse; }
+.ninja-table :is(th, td) { padding: .5rem; text-align: left; border-bottom: 1px solid var(--scanner-border); }
+.craft-economics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: .75rem 0; }
+@container (max-width: 30rem) {
+  .craft-economics { grid-template-columns: 1fr; }
+}
+.route-picker { --st-text-color: var(--scanner-ink); }
+.flip-exchange { margin-block: .75rem; }
+.flip-follow-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: .5rem; }
+.flip-follow-controls button:not(.route-follow) { padding: .45rem .75rem; border: 1px solid var(--scanner-border); border-radius: .45rem; cursor: pointer; }
+.flip-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@container (max-width: 44rem) {
+  .flip-chart-grid { grid-template-columns: 1fr; }
+}
+.trade-options { max-height: 12rem; overflow-y: auto; }
+.trade-options button { display: block; width: 100%; text-align: left; border: 0; }
+.trade-options button:hover, .trade-options button:focus-visible { background: #252932; }
+.currency-picker { font-size: .875rem; }
+.currency-picker > div { margin-bottom: .35rem; }
+.currency-picker summary, .currency-picker-panel { background: #252932; border: 1px solid #494d57; border-radius: .5rem; padding: .4rem .6rem; }
+.currency-picker summary { display: flex; align-items: center; gap: .45rem; min-height: 2.5rem; cursor: pointer; list-style: none; }
+.currency-picker summary::-webkit-details-marker { display: none; }
+.currency-picker summary::after { content: "▾"; margin-inline-start: auto; }
+.currency-picker-panel { margin-top: .3rem; }
+.currency-picker-panel input { min-height: 2.5rem; width: 100%; padding: .35rem .6rem; background: #15171d; border-radius: .35rem; }
+.currency-picker-options { max-height: 16rem; overflow-y: auto; margin-top: .35rem; }
+.currency-picker-options button { display: flex; align-items: center; width: 100%; gap: .45rem; padding: .3rem .4rem; text-align: left; cursor: pointer; }
+.currency-picker-options button:is(:hover, :focus-visible, [aria-pressed="true"]) { background: #15171d; }
+.currency-picker img { width: 1.65rem; height: 1.65rem; object-fit: contain; flex-shrink: 0; }
+.craft-outcome-table { max-height: 20rem; overflow: auto; }
+.craft-outcome-table th { position: sticky; top: 0; background: var(--scanner-surface); }

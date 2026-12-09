@@ -9,3 +9,7 @@ __pycache__/
 venv/
 .streamlit/secrets.toml
 *.log
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
