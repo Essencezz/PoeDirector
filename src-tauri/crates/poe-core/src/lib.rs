@@ -1,3 +1,8 @@
+pub mod error;
+pub mod sources;
+pub mod storage;
+
+pub use reqwest::Client as HttpClient;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
