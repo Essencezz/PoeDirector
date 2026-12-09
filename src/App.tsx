@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeftRight, BarChart3, Hammer, RefreshCw, Settings } from "lucide-react";
+import { FlipView } from "./components/FlipView";
 import { SettingsView } from "./components/SettingsView";
 import {
   getAppInfo,
@@ -73,6 +74,7 @@ export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [refreshingGgg, setRefreshingGgg] = useState(false);
   const [refreshingLeagues, setRefreshingLeagues] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -172,6 +174,7 @@ export default function App() {
       const result = await refreshGggLatest(effectiveLeague);
       setMarketStatus(result.status);
       setFeedback(result.message);
+      setRefreshNonce((n) => n + 1);
     } catch (err: unknown) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -333,7 +336,9 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-8 max-w-6xl w-full">
-          {activeSection === "settings" && settings ? (
+          {activeSection === "flip" ? (
+            <FlipView league={effectiveLeague} refreshNonce={refreshNonce} />
+          ) : activeSection === "settings" && settings ? (
             <SettingsView
               settings={settings}
               league={effectiveLeague}

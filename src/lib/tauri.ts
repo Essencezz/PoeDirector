@@ -40,6 +40,68 @@ export interface RefreshResult {
   status: MarketStatus;
 }
 
+export type FlipSortMode = "optimal" | "profit" | "margin" | "gold";
+
+export interface FlipRequest {
+  league: string;
+  capital: number;
+  base: string | null;
+  max_steps: number;
+  sort_mode: FlipSortMode;
+  gold_budget: number | null;
+  blacklist: string[] | null;
+}
+
+export interface CurrencyOption {
+  id: string;
+  name: string;
+  icon: string | null;
+}
+
+export interface FlipStepDto {
+  give_id: string;
+  give_name: string;
+  give_icon: string | null;
+  get_id: string;
+  get_name: string;
+  get_icon: string | null;
+  paid: number;
+  received: number;
+  rate: number;
+  hourly_volume: number | null;
+  price_change_pct: number | null;
+  gold_cost: number | null;
+  is_break_even: boolean;
+}
+
+export interface FlipRouteDto {
+  index: number;
+  spent: number;
+  final_amount: number;
+  profit: number;
+  margin_pct: number;
+  base_id: string;
+  base_name: string;
+  total_gold: number | null;
+  gold_partial: boolean;
+  risk_level: number;
+  risk_label: string;
+  stability_profitable: number;
+  stability_checked: number;
+  profit_per_10k_gold: number | null;
+  steps: FlipStepDto[];
+}
+
+export interface FlipResponse {
+  league: string;
+  boundary: number;
+  has_market_data: boolean;
+  currencies: CurrencyOption[];
+  base: string;
+  blacklist: string[];
+  routes: FlipRouteDto[];
+}
+
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
@@ -128,4 +190,26 @@ export async function refreshGggLatest(league: string): Promise<RefreshResult> {
     };
   }
   return invoke<RefreshResult>("refresh_ggg_latest", { league });
+}
+
+export async function getFlipRoutes(request: FlipRequest): Promise<FlipResponse> {
+  if (!isTauriRuntime()) {
+    return {
+      league: request.league,
+      boundary: Math.floor(Date.now() / 3600000) * 3600,
+      has_market_data: false,
+      currencies: [],
+      base: request.base ?? "Metadata/Items/Currency/CurrencyAddModToRare",
+      blacklist: request.blacklist ?? [],
+      routes: [],
+    };
+  }
+  return invoke<FlipResponse>("get_flip_routes", { request });
+}
+
+export async function saveFlipBlacklist(league: string, blacklist: string[]): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  return invoke<void>("save_flip_blacklist", { league, blacklist });
 }

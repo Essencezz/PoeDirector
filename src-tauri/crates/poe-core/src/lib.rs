@@ -1,4 +1,6 @@
+pub mod currency;
 pub mod error;
+pub mod flips;
 pub mod sources;
 pub mod storage;
 

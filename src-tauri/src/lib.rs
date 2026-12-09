@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use poe_core::flips::{
+    compute_flips, save_flip_blacklist as core_save_flip_blacklist, FlipRequest, FlipResponse,
+};
 use poe_core::sources::{
     build_http_client, check_latest_ggg, get_market_status as core_get_market_status,
     refresh_league_catalog, MarketStatus, RefreshResult,
@@ -85,6 +88,22 @@ async fn refresh_ggg_latest(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn get_flip_routes(state: State<'_, AppState>, request: FlipRequest) -> Result<FlipResponse, String> {
+    let conn = open_db(&state.db_path).map_err(|e| e.to_string())?;
+    compute_flips(&conn, &request).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_flip_blacklist(
+    state: State<'_, AppState>,
+    league: String,
+    blacklist: Vec<String>,
+) -> Result<(), String> {
+    let conn = open_db(&state.db_path).map_err(|e| e.to_string())?;
+    core_save_flip_blacklist(&conn, &league, &blacklist).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -103,6 +122,8 @@ pub fn run() {
             refresh_leagues,
             get_market_status,
             refresh_ggg_latest,
+            get_flip_routes,
+            save_flip_blacklist,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
