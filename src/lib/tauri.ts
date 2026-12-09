@@ -127,7 +127,7 @@ export async function getAppInfo(): Promise<AppInfo> {
   if (!isTauriRuntime()) {
     return {
       name: "PoeDirector",
-      version: "0.1.0",
+      version: "0.1.1",
       backend: "browser-preview",
     };
   }
