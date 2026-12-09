@@ -1,6 +1,5 @@
-import { AppUpdates } from "./AppUpdates";
 import { RefreshCw } from "lucide-react";
-import type { AppSettings, MarketStatus } from "../lib/tauri";
+import { normalizeTheme, THEME_LABELS, type AppSettings, type MarketStatus } from "../lib/tauri";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -31,6 +30,17 @@ export function SettingsView({
   return (
     <div className="space-y-4">
       <section className="settings-launch border">
+        <h3 className="text-2xl font-bold text-[var(--scanner-ink)]">Оформление</h3>
+        <label className="mt-4 flex max-w-md flex-col gap-1.5 text-sm">
+          <span className="text-[var(--scanner-muted)]">Тема приложения</span>
+          <select id="appearance-theme" value={normalizeTheme(settings.theme)}
+            onChange={event => onUpdateSettings({ ...settings, theme: event.target.value as AppSettings["theme"] })}
+            className="rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#252932)] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]">
+            {Object.entries(THEME_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      </section>
+      <section className="settings-launch border">
         <h3 className="text-2xl font-bold text-[var(--scanner-ink)]">При запуске</h3>
 
         <div className="mt-4 grid gap-4">
@@ -44,7 +54,7 @@ export function SettingsView({
                   startup: e.target.value,
                 })
               }
-              className="max-w-md rounded-lg border border-[var(--scanner-border)] bg-[#252932] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
+              className="max-w-md rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#252932)] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
             >
               {STARTUP_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -119,7 +129,7 @@ export function SettingsView({
             type="button"
             onClick={onCheckNow}
             disabled={refreshing}
-            className="inline-flex justify-center items-center gap-2 rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-4 py-2 text-sm font-medium text-[var(--scanner-ink)] transition-colors hover:border-[var(--scanner-accent)] hover:text-[var(--scanner-accent)] disabled:opacity-50 cursor-pointer"
+            className="inline-flex justify-center items-center gap-2 rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#171920)] px-4 py-2 text-sm font-medium text-[var(--scanner-ink)] transition-colors hover:border-[var(--scanner-accent)] hover:text-[var(--scanner-accent)] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Проверяю..." : "Проверить сейчас"}</span>
@@ -127,7 +137,7 @@ export function SettingsView({
         </div>
 
         {feedback && (
-          <div className="mt-4 rounded-lg border border-[var(--scanner-accent)]/40 bg-[#2a2620] px-4 py-2.5 text-sm text-[var(--scanner-accent)]">
+          <div className="mt-4 rounded-lg border border-[var(--scanner-accent)]/40 bg-[var(--theme-tint,#2a2620)] px-4 py-2.5 text-sm text-[var(--scanner-accent)]">
             {feedback}
           </div>
         )}
@@ -147,7 +157,6 @@ export function SettingsView({
           </div>
         </div>
       </section>
-      <AppUpdates />
     </div>
   );
 }

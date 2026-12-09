@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS trade_search_filters (
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppSettings {
     pub startup: String,
+    pub theme: String,
     pub last_tab: String,
     pub remember_league: bool,
     pub last_league: String,
@@ -43,6 +44,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             startup: "flip".to_string(),
+            theme: "classic".to_string(),
             last_tab: "flip".to_string(),
             remember_league: true,
             last_league: String::new(),
@@ -118,6 +120,7 @@ pub fn save_preference(conn: &Connection, name: &str, value: &str) -> Result<(),
 
 pub fn load_settings(conn: &Connection) -> Result<AppSettings, CoreError> {
     Ok(AppSettings {
+        theme: get_preference(conn, "theme", "classic")?,
         startup: get_preference(conn, "startup", "flip")?,
         last_tab: get_preference(conn, "last_tab", "flip")?,
         remember_league: get_preference(conn, "remember_league", "1")? == "1",
@@ -131,7 +134,7 @@ pub fn save_settings(conn: &Connection, settings: &AppSettings) -> Result<(), Co
     conn.execute(
         "INSERT INTO preferences (name, value) VALUES
          ('startup', ?1), ('last_tab', ?2), ('remember_league', ?3),
-         ('last_league', ?4), ('auto_update', ?5), ('use_utc', ?6)
+         ('last_league', ?4), ('auto_update', ?5), ('use_utc', ?6), ('theme', ?7)
          ON CONFLICT(name) DO UPDATE SET value = excluded.value
          WHERE preferences.value IS NOT excluded.value",
         params![
@@ -141,6 +144,7 @@ pub fn save_settings(conn: &Connection, settings: &AppSettings) -> Result<(), Co
             if settings.remember_league { settings.last_league.as_str() } else { "" },
             if settings.auto_update { "1" } else { "0" },
             if settings.use_utc { "1" } else { "0" },
+            settings.theme,
         ],
     )?;
     Ok(())
@@ -227,17 +231,20 @@ mod tests {
         assert_eq!(get_preference(&conn, "startup", "flip").unwrap(), "market");
 
         let mut settings = load_settings(&conn).unwrap();
+        assert_eq!(settings.theme, "classic");
         assert_eq!(settings.startup, "market");
         assert!(settings.remember_league);
         assert!(settings.auto_update);
         assert!(!settings.use_utc);
 
+        settings.theme = "parchment".to_string();
         settings.use_utc = true;
         settings.remember_league = false;
         settings.last_league = "Standard".to_string();
         save_settings(&conn, &settings).unwrap();
 
         let reloaded = load_settings(&conn).unwrap();
+        assert_eq!(reloaded.theme, "parchment");
         assert!(reloaded.use_utc);
         assert!(!reloaded.remember_league);
         assert_eq!(reloaded.last_league, "");

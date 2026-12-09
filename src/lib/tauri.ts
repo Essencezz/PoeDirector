@@ -6,7 +6,21 @@ export interface AppInfo {
   backend: string;
 }
 
+export const THEME_LABELS = {
+  classic: "Классическая",
+  signature: "Фирменная · золото и бирюза",
+  parchment: "Пергамент · светлая",
+  astral: "Астрал · индиго и сирень",
+  grove: "Чаща · хвоя и мох",
+} as const;
+
+export function normalizeTheme(value: string | null | undefined): AppSettings["theme"] {
+  if (value && value in THEME_LABELS) return value as AppSettings["theme"];
+  return "classic";
+}
+
 export interface AppSettings {
+  theme: keyof typeof THEME_LABELS;
   startup: string;
   last_tab: string;
   remember_league: boolean;
@@ -113,6 +127,7 @@ export function isTauriRuntime(): boolean {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
+  theme: "classic",
   startup: "flip",
   last_tab: "flip",
   remember_league: true,

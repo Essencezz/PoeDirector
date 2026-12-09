@@ -19,7 +19,7 @@ export function MarketChart({ row, hours, utc }: { row: MarketCurrency; hours: n
   const y = (price: number) => 185 - 165 * (price - lower) / (upper - lower);
   const path = points.map(([hour, price], index) =>
     `${index > 0 && hour - points[index - 1][0] === 3600 ? "L" : "M"}${x(hour)} ${y(price)}`).join(" ");
-  const color = lastPrice > firstPrice ? "#7acba3" : lastPrice < firstPrice ? "#ee8d95" : "#a5afc1";
+  const color = lastPrice > firstPrice ? "var(--theme-positive,#7acba3)" : lastPrice < firstPrice ? "var(--theme-negative,#ee8d95)" : "var(--scanner-muted)";
   const unit = row.id === divine ? "Сфера возвышения" : "Божественная сфера";
   const stamp = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: utc ? "UTC" : undefined });
   const tick = new Intl.DateTimeFormat("ru-RU", hours > 24
@@ -44,12 +44,12 @@ export function MarketChart({ row, hours, utc }: { row: MarketCurrency; hours: n
       {[0, 1, 2, 3].map(index => {
         const price = lower + (upper - lower) * index / 3;
         return <g key={index}>
-          <line x1="95" x2="775" y1={y(price)} y2={y(price)} stroke="#383c46" />
+          <line x1="95" x2="775" y1={y(price)} y2={y(price)} stroke="var(--scanner-border)" />
           <text x="88" y={y(price) + 4} textAnchor="end">{priceFormat.format(price)}</text>
         </g>;
       })}
       {ticks.map(hour => <g key={hour}>
-        <line x1={x(hour)} x2={x(hour)} y1="20" y2="185" stroke="#383c46" />
+        <line x1={x(hour)} x2={x(hour)} y1="20" y2="185" stroke="var(--scanner-border)" />
         <text x={x(hour)} y="205" textAnchor="middle">{tick.format(hour * 1000)}</text>
       </g>)}
       <text x="95" y="225">{dates} · {zone}</text>

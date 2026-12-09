@@ -213,7 +213,7 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
                 return (
                   <span
                     key={id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--scanner-border)] bg-[#171920] px-2.5 py-1 text-xs text-[var(--scanner-ink)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--scanner-border)] bg-[var(--theme-control,#171920)] px-2.5 py-1 text-xs text-[var(--scanner-ink)]"
                   >
                     {c?.icon && <img src={c.icon} alt="" className="h-4 w-4 object-contain" />}
                     <span>{c?.name ?? id}</span>
@@ -237,10 +237,10 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
               value={blacklistQuery}
               onChange={(e) => setBlacklistQuery(e.target.value)}
               placeholder="Выберите валюты"
-              className="w-full rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-1.5 text-sm text-[var(--scanner-ink)] placeholder:text-[var(--scanner-muted)]/60 outline-none focus:border-[var(--scanner-accent)]"
+              className="w-full rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#171920)] px-3 py-1.5 text-sm text-[var(--scanner-ink)] placeholder:text-[var(--scanner-muted)]/60 outline-none focus:border-[var(--scanner-accent)]"
             />
             {blacklistQuery.trim() !== "" && availableToExclude.length > 0 && (
-              <div className="mt-1 flex flex-wrap gap-1.5 rounded-lg border border-[var(--scanner-border)] bg-[#171920] p-2">
+              <div className="mt-1 flex flex-wrap gap-1.5 rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#171920)] p-2">
                 {availableToExclude.map((c) => (
                   <button
                     key={c.id}

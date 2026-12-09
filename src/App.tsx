@@ -1,3 +1,4 @@
+import { AppUpdates } from "./components/AppUpdates";
 import { MarketView } from "./components/MarketView";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, BarChart3, Hammer, ChevronsLeft, ChevronsRight, RefreshCw, Settings, X } from "lucide-react";
@@ -7,6 +8,7 @@ import {
   getLeagues,
   getMarketStatus,
   getSettings,
+  normalizeTheme,
   pollMarketHistory,
   refreshGggLatest,
   refreshLeagues,
@@ -98,6 +100,11 @@ export default function App() {
   }, []);
 
   const effectiveLeague = selectedLeague || catalog.latest || "Standard";
+  const activeTheme = normalizeTheme(settings?.theme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = activeTheme;
+  }, [activeTheme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -238,7 +245,7 @@ export default function App() {
   }
 
   return (
-    <div className={collapsed ? "director compact" : "director"}>
+    <div data-theme={activeTheme} className={collapsed ? "director compact" : "director"}>
       <aside className="director-sidebar">
         <div className="sidebar-heading">
           <span className="sidebar-brand"><img src={poedirectorIcon} alt="" width={24} height={24} /><strong>PoeDirector</strong></span>
@@ -271,6 +278,7 @@ export default function App() {
       <div className="director-main">
         <main className="director-content">
           <header className="scanner-heading" data-section={activeSection}><h1>{current.label}</h1></header>
+          <AppUpdates settingsOpen={activeSection === "settings"} />
           {errorText && <div role="alert">{errorText}</div>}
           {visited.has("flip") && <div hidden={activeSection !== "flip"}>
             <FlipView key={effectiveLeague} league={effectiveLeague} refreshNonce={refreshNonce}
