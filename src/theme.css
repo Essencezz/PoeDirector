@@ -265,6 +265,15 @@
 .league-select button { position: absolute; right: 1.2rem; top: 50%; transform: translateY(-50%); border: 0; color: var(--scanner-muted); }
 .settings-data-status > div { display: grid; gap: .55rem; }
 .settings-data-times { margin-top: 1.25rem; }
-.craft-input-form textarea { height: 155px; min-height: 155px; border: 1px solid #3c414c; }
+.craft-input-form textarea { height: 128px; min-height: 128px; border: 1px solid #3c414c; }
 .ported-screen .market-currency-row > button { display: grid; place-items: center; min-height: 2rem; width: 2.5rem; padding: 0; border-color: transparent; }
 .ported-screen .market-currency-row > button:hover { background: #30343e; }
+.settings-launch { padding-bottom: calc(clamp(1rem, 3vw, 1.5rem) + .55rem); }
+.settings-market { padding-bottom: calc(clamp(1rem, 3vw, 1.5rem) + .75rem); }
+.settings-data-times { row-gap: 1rem; }
+.ported-screen .ported-market-row { padding-block: .55rem; }
+.flip-filter-options > :last-child .flip-segments {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.flip-filter-options > :last-child .flip-segments button { padding-inline: .3rem; line-height: 1.12; }

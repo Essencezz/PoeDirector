@@ -18,8 +18,9 @@ export function RouteSummary({ route, opened, toggle }: { route: FlipRouteDto; o
       </span>)}
     </span>
     <span className="route-metrics">
-      <span className="route-amount">{count(route.spent)} → {count(route.final_amount)}</span>
-      <strong className="route-profit">+{count(route.profit)}</strong>
+      <span className="route-amount" title="Начальная сумма">{count(route.spent)} <CurrencyIcon name={route.base_name} icon={first?.give_icon ?? null} /></span>
+      <span className="route-arrow">→</span>
+      <span className="route-amount route-profit" title="Итоговая сумма">{count(route.final_amount)} <CurrencyIcon name={route.base_name} icon={first?.give_icon ?? null} /></span>
       <span className="route-margin">{route.margin_pct >= 0 ? "+" : ""}{route.margin_pct.toFixed(1)}%</span>
       <span className="route-gold"><img src={goldCoin} alt="Золото" />{route.total_gold === null
         ? "Нет ставок" : `${count(route.total_gold)}${route.gold_partial ? "+" : ""}`}</span>
@@ -30,7 +31,10 @@ export function RouteSummary({ route, opened, toggle }: { route: FlipRouteDto; o
 }
 
 function CurrencyIcon({ name, icon }: { name: string; icon: string | null }) {
-  return icon ? <img src={icon} alt={name} title={name} /> : <span>{name}</span>;
+  const [failed, setFailed] = useState<string | null>(null);
+  return icon && icon !== failed
+    ? <img src={icon} alt={name} title={name} onError={() => setFailed(icon)} />
+    : <span>{name}</span>;
 }
 
 export function RouteDetails({ route, start }: { route: FlipRouteDto; start?: () => void }) {
