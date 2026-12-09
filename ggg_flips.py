@@ -162,44 +162,69 @@ def historical_rates(markets):
         yield Rate(second, first, 1 / rate, market["seen"], "GGG", received)
 
 
+ROUTE_VOLUME_SHARE = 50
+
+
+def route_market_history(markets, boundary, hours):
+    """Build comparable route quotes for each completed hour."""
+    history = {boundary - 3600 * offset: {} for offset in range(1, hours + 1)}
+    prices = {(edge.seen, edge.give, edge.get): edge for edge in historical_rates(markets)}
+    for (hour, give, get), latest in prices.items():
+        if hour not in history:
+            continue
+        previous = prices.get((hour - 3600, give, get))
+        change = latest.rate / previous.rate - 1 if previous else None
+        safe_rate = latest.rate * Fraction(97, 100)
+        if previous and latest.rate > previous.rate:
+            safe_rate = min(safe_rate, (latest.rate + previous.rate) / 2)
+        volume = latest.max_input
+        max_input = volume * ROUTE_VOLUME_SHARE // 100
+        history[hour][give, get] = Rate(give, get, safe_rate, hour, "GGG", max_input, volume, change)
+    return history
+
+
+def route_market_rates(markets, boundary):
+    return (edge for edge in route_market_history(markets, boundary, 1)[boundary - 3600].values()
+            if edge.max_input)
+
+
 EXALTED_ORB = "Metadata/Items/Currency/CurrencyAddModToRare"
 DIVINE_ORB = "Metadata/Items/Currency/CurrencyModValues"
 PRICE_HISTORY_HOURS = 24
 
 
-def route_price_history(db, league, legs, boundary):
+def route_price_history(db, league, items, boundary):
     cutoff = boundary - PRICE_HISTORY_HOURS * 3600
-    items = sorted({DIVINE_ORB, EXALTED_ORB, *(item for leg in legs for item in (leg.give, leg.get))})
-    placeholders = ",".join("?" for _ in items)
+    lookup_items = sorted({DIVINE_ORB, EXALTED_ORB, *items})
+    placeholders = ",".join("?" for _ in lookup_items)
     markets = db.execute(f"""
         SELECT item, unit, seen, raw FROM stats
         WHERE league=? AND source='GGG' AND seen>=? AND seen<?
           AND item IN ({placeholders}) AND unit IN ({placeholders})
         ORDER BY seen
-    """, (league, cutoff, boundary, *items, *items))
+    """, (league, cutoff, boundary, *lookup_items, *lookup_items))
     hourly = {}
     for rate in historical_rates(markets):
         hourly.setdefault(rate.seen, {})[rate.give, rate.get] = rate.rate
 
-    history = []
-    for leg in legs:
-        prices = []
+    history = {}
+    for item in items:
+        points = []
         for hour, rates in hourly.items():
-            price = rates.get((leg.get, leg.give))
-            if leg.get == DIVINE_ORB:
+            if item == DIVINE_ORB:
                 if rate := rates.get((DIVINE_ORB, EXALTED_ORB)):
-                    prices.append((hour, rate, False))
+                    points.append((hour, rate, False))
                 continue
-            direct = rates.get((leg.get, DIVINE_ORB))
-            if direct:
-                prices.append((hour, direct, False))
-            elif price and (conversion := rates.get((leg.give, DIVINE_ORB))):
-                prices.append((hour, price * conversion, True))
-        history.append(prices)
+            if direct := rates.get((item, DIVINE_ORB)):
+                points.append((hour, direct, False))
+            elif (price := rates.get((item, EXALTED_ORB))) and (conversion := rates.get((EXALTED_ORB, DIVINE_ORB))):
+                points.append((hour, price * conversion, True))
+        history[item] = points
     return history
 
-def popular_price_history(db, league, boundary, limit=10):
-    cutoff = boundary - PRICE_HISTORY_HOURS * 3600
+
+def popular_price_history(db, league, boundary, limit=10, *, hours=PRICE_HISTORY_HOURS):
+    cutoff = boundary - hours * 3600
     markets = db.execute("""
         SELECT item, unit, seen, raw FROM stats
         WHERE league=? AND source='GGG' AND seen>=? AND seen<?
@@ -233,5 +258,9 @@ def popular_price_history(db, league, boundary, limit=10):
             for currency in (item, unit):
                 turnover[currency] = turnover.get(currency, 0) + volume
 
+    if limit is None:
+        for rates in hourly.values():
+            for item, _ in rates:
+                history.setdefault(item, [])
     ranked = sorted(history, key=lambda item: (-turnover.get(item, 0), item))
     return [(item, history[item]) for item in ranked[:limit]]

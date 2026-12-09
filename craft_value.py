@@ -1,64 +1,93 @@
-from dataclasses import dataclass
+import json
+import time
 
 from craft_simulator import mod_id, top_tier_chance
+from ggg_flips import DIVINE_ORB, EXALTED_ORB, PRICE_HISTORY_HOURS
+
+CURRENCY_IDS = {
+    "Сфера превращения": "Metadata/Items/Currency/CurrencyUpgradeToMagic",
+    "Сфера усиления": "Metadata/Items/Currency/CurrencyAddModToMagic",
+    "Сфера царей": "Metadata/Items/Currency/CurrencyUpgradeMagicToRare",
+    "Сфера возвышения": "Metadata/Items/Currency/CurrencyAddModToRare",
+    "Большая сфера возвышения": "Metadata/Items/Currency/CurrencyAddModToRare2",
+    "Совершенная сфера возвышения": "Metadata/Items/Currency/CurrencyAddModToRare3",
+}
+
+OMEN_IDS = {
+    "Omen of Sinistral Exaltation": "Metadata/Items/Currency/OmenOnExaltAddPrefixes",
+    "Omen of Dextral Exaltation": "Metadata/Items/Currency/OmenOnExaltAddSuffixes",
+}
 
 
-RESISTS = ("fire resistance", "cold resistance", "lightning resistance",
-           "chaos resistance", "all elemental resistances")
-ATTRIBUTES = ("to strength", "to dexterity", "to intelligence", "to all attributes")
-ES = ("increased energy shield", "to maximum energy shield", "increased armour and energy shield")
+def action_ggg_ids(action_name):
+    """Return the GGG currency/omen IDs required for a crafting action, or None if unmapped."""
+    parts = action_name.split(" + ")
+    base_id = CURRENCY_IDS.get(parts[0])
+    if base_id is None:
+        return None
+    omen_ids = []
+    for omen in parts[1:]:
+        omen_id = OMEN_IDS.get(omen)
+        if omen_id is None:
+            return None
+        omen_ids.append(omen_id)
+    return [base_id, *omen_ids]
 
 
-@dataclass(frozen=True)
-class BuildReference:
-    name: str
-    url: str
-    slots: dict[str, tuple[str, ...]]
+def ggg_prices_in_exalted(db, league, item_ids, now=None):
+    """Query latest GGG prices in Exalted Orbs from the last 24 hours."""
+    targets = set(item_ids)
+    prices = {EXALTED_ORB: 1.0} if EXALTED_ORB in targets else {}
+    if db is None or not league or not targets:
+        return prices
+    cutoff = (int(time.time()) if now is None else int(now)) - PRICE_HISTORY_HOURS * 3600
+    rows = db.execute("""
+        SELECT item, unit, raw FROM stats
+        WHERE league = ? AND source = 'GGG' AND seen >= ?
+          AND (item IN (?, ?) OR unit IN (?, ?))
+        ORDER BY seen DESC
+    """, (league, cutoff, EXALTED_ORB, DIVINE_ORB, EXALTED_ORB, DIVINE_ORB)).fetchall()
+    direct_exalt = {}
+    direct_divine = {}
+    for row in rows:
+        first, second, raw_text = row[0], row[1], row[2]
+        if first == second:
+            continue
+        try:
+            volumes = json.loads(raw_text)["volume_traded"]
+        except (ValueError, TypeError, KeyError):
+            continue
+        first_vol, second_vol = volumes.get(first), volumes.get(second)
+        if not first_vol or not second_vol:
+            continue
+        if EXALTED_ORB in (first, second):
+            other = second if first == EXALTED_ORB else first
+            if other not in direct_exalt:
+                direct_exalt[other] = volumes[EXALTED_ORB] / volumes[other]
+        if DIVINE_ORB in (first, second):
+            other = second if first == DIVINE_ORB else first
+            if other not in direct_divine:
+                direct_divine[other] = volumes[DIVINE_ORB] / volumes[other]
+    divine_in_exalt = direct_exalt.get(DIVINE_ORB)
+    for item_id in targets:
+        if item_id == EXALTED_ORB:
+            prices[item_id] = 1.0
+        elif item_id in direct_exalt:
+            prices[item_id] = float(direct_exalt[item_id])
+        elif divine_in_exalt is not None and item_id in direct_divine:
+            prices[item_id] = float(direct_divine[item_id] * divine_in_exalt)
+    return prices
 
 
-# Affix families recommended for rare gear in public endgame guides for 0.5.5.
-REFERENCES = (
-    BuildReference("Plants CoC · Scorpius",
-                   "https://mobalytics.gg/poe-2/profile/scorpius/builds/scorps-plants-coc-endgame-guide", {
-                       "Ring": ("maximum mana", "cast speed", "maximum life", "rarity of items", *RESISTS),
-                       "Gloves": ("cast speed", "rarity of items", *RESISTS),
-                       "Amulet": ("level of all spell skills", "to spirit", "critical hit chance",
-                                  "critical damage bonus", "increased spell damage", "maximum energy shield",
-                                  "rarity of items", *RESISTS),
-                   }),
-    BuildReference("Crit Blood Mage · Anthony",
-                   "https://mobalytics.gg/poe-2/builds/anthonys-vampire-queen", {
-                       "Ring": ("critical hit chance for spells", "critical spell damage bonus", "cast speed",
-                                "increased spell damage", "maximum life", "rarity of items", "increased cold damage",
-                                *RESISTS, *ATTRIBUTES),
-                       "Body Armour": (*ES, *RESISTS),
-                       "Helmet": (*ES, "maximum life", "critical hit chance", *RESISTS, *ATTRIBUTES),
-                       "Gloves": (*ES, "maximum life", "critical damage bonus", "critical hit chance",
-                                  "projectile damage", "projectile speed", "level of all projectile skills", *RESISTS),
-                       "Boots": (*ES, "maximum life", "movement speed", *RESISTS),
-                       "Amulet": ("increased spell damage", "to spirit", "maximum life", "maximum energy shield",
-                                  "global defences", "critical hit chance", "level of all spell skills",
-                                  "cast speed", "critical damage bonus", *RESISTS),
-                       "Staff": ("increased spell damage", "as extra lightning damage", "as extra fire damage",
-                                 "as extra cold damage", "critical hit chance for spells", "level of all spell skills",
-                                 "cast speed", "critical spell damage bonus"),
-                       "Wand": ("increased spell damage", "as extra lightning damage", "as extra fire damage",
-                                "as extra cold damage", "critical hit chance for spells", "level of all spell skills",
-                                "cast speed", "critical spell damage bonus"),
-                   }),
-    BuildReference("Crit Frostwolf · MrRonit",
-                   "https://mobalytics.gg/poe-2/builds/crit-frostwolf-lvl-1-to-endgame", {
-                       "Ring": ("physical damage to attacks", "cold damage to attacks", "leech",
-                                "rarity of items", *RESISTS, *ATTRIBUTES),
-                       "Amulet": ("level of all melee skills", "global defences", "to spirit", *ATTRIBUTES),
-                       "Body Armour": ("maximum life", "to spirit", *RESISTS),
-                   }),
-)
-
-
-def build_targets(reference, item_class, pool):
-    phrases = reference.slots.get(item_class, ())
-    return {mod_id(mod) for mod in pool if any(phrase in mod["name"].casefold() for phrase in phrases)}
+def action_cost(action_name, prices):
+    """Return total Exalted Orb cost for an action from GGG prices, or None if incomplete."""
+    ids = action_ggg_ids(action_name)
+    if not ids:
+        return None
+    component_prices = [prices.get(item_id) for item_id in ids]
+    if any(price is None for price in component_prices):
+        return None
+    return sum(component_prices)
 
 
 def target_chances(outcomes, missing):
@@ -76,19 +105,6 @@ def target_chances(outcomes, missing):
 def recommend_action(actions, targets, t1_only):
     scored = [(action, target_chances(action[2], targets)[int(t1_only)]) for action in actions]
     return max(scored, key=lambda entry: (entry[1] or 0, " + " not in entry[0][0]))
-
-
-def matching_references(item_class, pool, current_mods, actions, t1_only, references=REFERENCES):
-    current = set(current_mods)
-    candidates = []
-    for reference in references:
-        targets = build_targets(reference, item_class, pool)
-        if targets:
-            missing = targets - current
-            _, chance = recommend_action(actions, missing, t1_only)
-            candidates.append((reference, len(targets & current), chance or 0))
-    candidates.sort(key=lambda entry: (entry[1], entry[2]), reverse=True)
-    return [reference for reference, _, _ in candidates]
 
 
 def reachable_targets(outcomes, targets, t1_only):

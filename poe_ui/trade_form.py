@@ -1,6 +1,7 @@
 import json
 import re
 from contextlib import closing
+from inspect import signature
 import streamlit as st
 from sources import fetch
 from storage import connect
@@ -299,7 +300,15 @@ def trade_base_input():
 
 
 def build_trade_search(db, league):
-    with st.expander("Составить поиск предмета"):
+    if "on_change" in signature(st.expander).parameters:
+        panel = st.expander("Составить поиск предмета", key="market_trade_search", on_change="rerun")
+        if panel.open:
+            st.session_state["market_trade_loaded"] = True
+        elif not st.session_state.get("market_trade_loaded"):
+            return
+    else:
+        panel = st.expander("Составить поиск предмета")
+    with panel:
         with st.form("rare_trade_search"):
             category = st.selectbox("Тип предмета", ITEM_CATEGORIES)
             base_text = trade_base_input()

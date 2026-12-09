@@ -36,15 +36,6 @@ def pick_currency(label, choices, default=0, *, key, names=None, icons=None):
                 padding-block: .2rem;
             }
             summary span { min-width: 0; overflow-wrap: anywhere; }
-            @media (prefers-reduced-motion: no-preference) {
-                details[open] .picker-panel { animation: reveal-options 140ms ease-out; }
-                summary::after { transition: transform 140ms ease; }
-                details[open] summary::after { transform: rotate(180deg); }
-            }
-            @keyframes reveal-options {
-                from { opacity: .55; transform: translateY(-3px); }
-                to { opacity: 1; transform: translateY(0); }
-            }
             summary::-webkit-details-marker { display: none; }
             summary::after { content: '▾'; margin-inline-start: auto; }
             .picker-panel { margin-top: .3rem; }
