@@ -46,7 +46,7 @@ def show_ninja_builds(db, league):
             if column.button(label, icon=f":material/{icon}:", type="primary" if key == selected else "secondary",
                              key=f"craft-ninja-class-{key}", use_container_width=True):
                 st.session_state["craft-ninja-class"] = key
-                st.rerun()
+                st.rerun(scope="fragment")
     label = CLASSES[selected][0]
     st.caption(f"{label} · {league} · уровень {MIN_BUILD_LEVEL}+")
     try:

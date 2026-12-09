@@ -4,30 +4,53 @@ import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 GGG = "https://web.poecdn.com/api/currency-exchange/poe2"
 NINJA = "https://poe.ninja/poe2/api/economy"
-CATEGORIES = "Currency Fragments Abyss UncutGems LineageSupportGems Essences SoulCores Idols Runes Ritual Expedition Delirium Breach Verisium".split()
+
+_USE_UTC = False
+
+
+def set_use_utc(enabled: bool):
+    global _USE_UTC
+    _USE_UTC = bool(enabled)
+
+
+def use_utc() -> bool:
+    return _USE_UTC
+
 
 def stamp(epoch):
-    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    if use_utc():
+        return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return datetime.fromtimestamp(epoch).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+class FetchCooldown(ValueError):
+    def __init__(self, host, until):
+        self.until = until
+        super().__init__(f"Следующий запрос к {host} после {stamp(until)}.")
+
 
 def fetch(db, url, contact, interval):
     now = int(time.time())
     host = url.split("/")[2]
     cached = db.execute("SELECT body, etag, received, until FROM cache WHERE url=?", (url,)).fetchone()
-    pause = db.execute("SELECT until FROM cooldown WHERE host=?", (host,)).fetchone()
     if cached and cached[0] and now < cached[3]:
         return json.loads(cached[0]), cached[2]
-    if pause and pause[0] > now:
-        raise ValueError(f"Следующий запрос к {host} после {stamp(pause[0])}.")
     headers = {"User-Agent": f"PoE2-Market-Scanner/1.0 (contact: {contact})" if contact else "PoE2-Market-Scanner/1.0", "Accept": "application/json"}
     if cached and cached[1]:
         headers["If-None-Match"] = cached[1]
-    db.execute("INSERT OR REPLACE INTO cooldown VALUES (?, ?)", (host, now + 5))
-    db.commit()
+    with db:
+        claimed = db.execute(
+            """INSERT INTO cooldown VALUES (?, ?)
+               ON CONFLICT(host) DO UPDATE SET until=excluded.until
+               WHERE cooldown.until<=?""",
+            (host, now + 5, now),
+        ).rowcount
+        if not claimed:
+            until = db.execute("SELECT until FROM cooldown WHERE host=?", (host,)).fetchone()[0]
+            raise FetchCooldown(host, until)
     try:
         with urlopen(Request(url, headers=headers), timeout=12) as response:
             data = json.load(response)
@@ -67,26 +90,14 @@ def ninja_leagues(db, contact):
         raise ValueError("Неожиданный формат списка лиг poe.ninja.")
     return [(row["id"], row["name"]) for row in data]
 
-def ninja_url(league, category):
-    query = urlencode({"league": league, "type": category})
-    return NINJA + "/exchange/current/overview?" + query
-
-def ninja_overview(db, contact, league, category):
-    data, received = fetch(db, ninja_url(league, category), contact, 3600)
-    core = data["core"]
-    names = {item["id"]: item.get("name", item["id"]) for item in data.get("items", core.get("items", []))}
-    rows = [(league, "poe.ninja", received, category, line["id"], core["primary"],
-             names.get(line["id"], line["id"]), line.get("primaryValue"),
-             line.get("volumePrimaryValue"), json.dumps(line))
-            for line in data["lines"]]
-    save_stats(db, rows)
-    return len(rows)
-
 def ggg_hour(db, contact, cursor, interval=3600):
     url = f"{GGG}/{cursor}" if cursor else GGG
-    data, _ = fetch(db, url, contact, interval)
+    data, received_at = fetch(db, url, contact, interval)
     following = int(data["next_change_id"])
     if cursor == following and not data["markets"]:
+        with db:
+            db.execute("UPDATE cache SET until=MIN(until, ?) WHERE url=?",
+                       (received_at + min(interval, 300), url))
         return following, 0
     hour = cursor or following - 3600
     rows = []

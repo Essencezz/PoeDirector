@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 import altair as alt
 import streamlit as st
-from sources import stamp
+from sources import stamp, use_utc
 from ggg_flips import PRICE_HISTORY_HOURS
 
 
-def show_hourly_chart(label, unit, points, boundary, hours, height, *, show_change=True, heading=None):
+def show_hourly_chart(label, unit, points, boundary, hours, height, *, show_change=True, heading=None, polished=False):
     cutoff = boundary - hours * 3600
     points = [point for point in points if cutoff <= point[0] < boundary]
     if not points:
@@ -42,19 +42,23 @@ def show_hourly_chart(label, unit, points, boundary, hours, height, *, show_chan
         )
     price_text = format(float(latest_price), ".6g").replace(".", ",")
     st.caption(f"Цена за 1 · {label} — {price_text} ({unit}) · {stamp(points[-1][0])}")
+    utc = use_utc()
     date_format = "%d.%m" if hours <= 5 else "%d.%m.%Y"
-    first_date = datetime.fromtimestamp(points[0][0], timezone.utc).strftime(date_format)
-    last_date = datetime.fromtimestamp(points[-1][0], timezone.utc).strftime(date_format)
+    to_dt = (lambda ts: datetime.fromtimestamp(ts, timezone.utc)) if utc else (lambda ts: datetime.fromtimestamp(ts).astimezone())
+    first_date = to_dt(points[0][0]).strftime(date_format)
+    last_date = to_dt(points[-1][0]).strftime(date_format)
     dates = first_date if first_date == last_date else f"{first_date} — {last_date}"
+    tz_label = "UTC" if utc else (datetime.now().astimezone().tzname() or "Локальное время")
+    time_fn = "utcFormat" if utc else "timeFormat"
     tick_step = 1 if hours <= 7 else 3 if hours <= 25 else 24
     tick_format = "%d.%m" if hours > 25 else "%H:%M"
     chart = alt.Chart(alt.Data(values=values)).mark_line(
         color=color, point=alt.OverlayMarkDef(color=color, filled=True),
     ).encode(
-        x=alt.X("hour_offset:Q", title=f"{dates} · UTC",
+        x=alt.X("hour_offset:Q", title=f"{dates} · {tz_label}",
                 axis=alt.Axis(values=list(range(0, hours, tick_step)),
                               titleAnchor="start",
-                              labelExpr=f"utcFormat({cutoff * 1000} + datum.value * 3600000, '{tick_format}')"),
+                              labelExpr=f"{time_fn}({cutoff * 1000} + datum.value * 3600000, '{tick_format}')"),
                 scale=alt.Scale(domain=[0, hours], nice=False)),
         order=alt.Order("hour_offset:Q"),
         detail=alt.Detail("segment:N"),
@@ -62,12 +66,31 @@ def show_hourly_chart(label, unit, points, boundary, hours, height, *, show_chan
                 axis=alt.Axis(format=".6~g", tickCount=4),
                 scale=alt.Scale(domain=domain, nice=False, zero=False)),
         tooltip=[
-            alt.Tooltip("hour_label:N", title="Дата UTC"),
+            alt.Tooltip("hour_label:N", title="Дата UTC" if utc else "Дата"),
             alt.Tooltip("change:Q", title="От первой цены", format="+.3~%"),
             alt.Tooltip("price:Q", title=unit, format=".10~g"),
         ],
     ).properties(height=height)
-    if show_change:
+    if polished:
+        shade = alt.Gradient(
+            gradient="linear", x1=0, x2=0, y1=0, y2=1,
+            stops=[alt.GradientStop(offset=0, color=color),
+                   alt.GradientStop(offset=1, color="transparent")],
+        )
+        area = chart.mark_area(color=shade, opacity=0.24, clip=True).encode(
+            y2=alt.Y2(datum=domain[0]),
+        )
+        line = chart.mark_line(
+            color=color, strokeWidth=2.5, clip=True,
+            point=alt.OverlayMarkDef(color=color, filled=True, size=34),
+        )
+        chart = (alt.layer(area, line)
+                 .properties(height=height, padding={"left": 10, "top": 10, "right": 10, "bottom": 10}, background="#1c2028")
+                 .configure_view(stroke=None)
+                 .configure_axis(gridColor="#363d48", gridOpacity=0.6, domain=False,
+                                 labelColor="#d1d7e1", titleColor="#a8b3c5", tickColor="#485363",
+                                 labelPadding=5, titlePadding=8))
+    if show_change and not polished:
         chart = chart.properties(title=alt.TitleParams(text=title, color=color))
     st.altair_chart(chart, width="stretch")
 
