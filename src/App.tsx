@@ -18,6 +18,8 @@ import {
 
 const CraftView = lazy(() => import("./components/CraftView").then(module => ({ default: module.CraftView })));
 
+const poedirectorIcon = new URL("./assets/poedirector-icon.png", import.meta.url).href;
+
 type SectionId = "flip" | "market" | "craft" | "settings";
 
 interface NavItem {
@@ -239,7 +241,7 @@ export default function App() {
     <div className={collapsed ? "director compact" : "director"}>
       <aside className="director-sidebar">
         <div className="sidebar-heading">
-          <strong>PoeDirector</strong>
+          <span className="sidebar-brand"><img src={poedirectorIcon} alt="" width={24} height={24} /><strong>PoeDirector</strong></span>
           <button onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}
             aria-label={collapsed ? "Развернуть панель" : "Свернуть панель"}>
             {collapsed ? <ChevronsRight size={20}/> : <ChevronsLeft size={20}/>}
