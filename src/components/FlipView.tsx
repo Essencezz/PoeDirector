@@ -1,16 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  ArrowRight,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Coins,
-  Navigation,
-  X,
-} from "lucide-react";
+import { CurrencyPicker } from "./CurrencyPicker";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Minus, Plus, X } from "lucide-react";
+import { FollowStep, RouteDetails, RouteSummary } from "./FlipRoute";
 import {
   getFlipRoutes,
+  replayFlipRoute,
+  type RouteReplay,
   saveFlipBlacklist,
   type CurrencyOption,
   type FlipResponse,
@@ -21,7 +16,11 @@ import {
 interface FlipViewProps {
   league: string;
   refreshNonce: number;
+  utc: boolean;
+  active: boolean;
 }
+
+const goldCoin = new URL("../../gold-coin.webp", import.meta.url).href;
 
 const STEP_OPTIONS = [2, 3, 4, 5] as const;
 
@@ -29,27 +28,35 @@ const SORT_OPTIONS: { value: FlipSortMode; label: string }[] = [
   { value: "optimal", label: "Оптимальный" },
   { value: "profit", label: "По прибыли" },
   { value: "margin", label: "По марже %" },
-  { value: "gold", label: "На 10 000 золота" },
+  { value: "gold", label: "На 10 000 золота" },
 ];
 
 function formatNumber(n: number): string {
   return n.toLocaleString("ru-RU");
 }
 
-function riskBadgeClass(level: number): string {
-  switch (level) {
-    case 0:
-      return "border-emerald-500/40 bg-emerald-950/40 text-emerald-300";
-    case 1:
-      return "border-sky-500/40 bg-sky-950/40 text-sky-300";
-    case 2:
-      return "border-amber-500/40 bg-amber-950/40 text-amber-300";
-    default:
-      return "border-rose-500/40 bg-rose-950/40 text-rose-300";
-  }
+function NumberControl({ label, value, min, placeholder, help, gold, onChange }: {
+  label: string; value: string; min: number; placeholder?: string; help: string; gold?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const numeric = value === "" ? min : Number(value);
+  const step = (offset: number) => onChange(String(Math.max(min, numeric + offset)));
+  return <div className="flip-number">
+    <label>
+      <span className="flip-number-label">
+        {gold && <img src={goldCoin} alt="" />}{label}<span title={help} aria-label={help}>ⓘ</span>
+      </span>
+      <span className="flip-number-field">
+        <input type="number" min={min} step="1" placeholder={placeholder} value={value}
+          onChange={event => onChange(event.target.value)} />
+        <button type="button" aria-label={`Уменьшить: ${label}`} disabled={numeric <= min} onClick={() => step(-1)}><Minus size={15} /></button>
+        <button type="button" aria-label={`Увеличить: ${label}`} onClick={() => step(1)}><Plus size={15} /></button>
+      </span>
+    </label>
+  </div>;
 }
 
-export function FlipView({ league, refreshNonce }: FlipViewProps) {
+export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
   const [capitalInput, setCapitalInput] = useState<string>("100");
   const [goldInput, setGoldInput] = useState<string>("");
   const [selectedBase, setSelectedBase] = useState<string | null>(null);
@@ -60,26 +67,21 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
   const [data, setData] = useState<FlipResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
+  const [openAlternative, setOpenAlternative] = useState<number | null>(null);
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   const [followRoute, setFollowRoute] = useState<FlipRouteDto | null>(null);
+  const [replay, setReplay] = useState<RouteReplay | null>(null);
   const [followStep, setFollowStep] = useState<number>(0);
 
-  // Reset per-league selections when league changes
-  useEffect(() => {
-    setSelectedBase(null);
-    setBlacklist(null);
-    setFollowRoute(null);
-    setFollowStep(0);
-  }, [league]);
+  const requestRef = useRef<{ key: string; promise: Promise<FlipResponse> } | null>(null);
 
   const capital = Math.max(1, parseInt(capitalInput, 10) || 100);
   const goldBudget = goldInput.trim() === "" ? null : Math.max(0, parseInt(goldInput, 10) || 0);
 
   useEffect(() => {
+    if (!active || followRoute) return;
     let cancelled = false;
-    setLoading(true);
-    setErrorText(null);
-    getFlipRoutes({
+    const request = {
       league,
       capital,
       base: selectedBase,
@@ -87,30 +89,46 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
       sort_mode: sortMode,
       gold_budget: goldBudget,
       blacklist,
-    })
-      .then((res) => {
-        if (cancelled) return;
-        setData(res);
-        if (selectedBase === null && res.base) {
-          setSelectedBase(res.base);
-        }
-        if (blacklist === null) {
-          setBlacklist(res.blacklist);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setErrorText(err instanceof Error ? err.message : String(err));
-        }
-      })
-      .finally(() => {
+    };
+    const key = JSON.stringify([refreshNonce, request]);
+    async function load() {
+      const previous = requestRef.current;
+      // Keep at most one calculation running, even during rapid changes.
+      if (previous && previous.key !== key) await previous.promise.catch(() => {});
+      if (cancelled) return;
+      setLoading(true);
+      setErrorText(null);
+      const current = requestRef.current?.key === key ? requestRef.current : {
+        key, promise: getFlipRoutes(request),
+      };
+      requestRef.current = current;
+      try {
+        const result = await current.promise;
+        if (!cancelled) setData(result);
+      } catch (error) {
+        if (requestRef.current === current) requestRef.current = null;
+        if (!cancelled) setErrorText(String(error));
+      } finally {
         if (!cancelled) setLoading(false);
-      });
-
+      }
+    }
+    const timer = window.setTimeout(() => void load(), requestRef.current ? 160 : 0);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [league, capital, selectedBase, maxSteps, sortMode, goldBudget, blacklist, refreshNonce]);
+  }, [active, followRoute, league, capital, selectedBase, maxSteps, sortMode, goldBudget, blacklist, refreshNonce]);
+
+  useEffect(() => {
+    if (!active) return;
+    setReplay(null);
+    const remaining = followRoute?.steps.slice(followStep);
+    if (!remaining?.length) return;
+    let current = true;
+    replayFlipRoute(league, remaining.map(step => [step.give_id, step.get_id]), remaining[0].paid)
+      .then(value => { if (current) setReplay(value); }).catch(() => {});
+    return () => { current = false; };
+  }, [active, followRoute, followStep, league, refreshNonce]);
 
   const currencies = data?.currencies ?? [];
   const activeBase = selectedBase ?? data?.base ?? "";
@@ -138,6 +156,8 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
   };
 
   const handleToggleFollow = (route: FlipRouteDto) => {
+    setExpandedIndex(route.index);
+    setOpenAlternative(null);
     setFollowRoute(route);
     setFollowStep(0);
   };
@@ -153,137 +173,34 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
   if (data && !data.has_market_data && !followRoute) {
     return (
       <div className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6 text-sm text-[var(--scanner-muted)]">
-        Для лиги <strong className="text-[var(--scanner-ink)]">{league}</strong> пока нет цен.
-        Нажмите «Обновить» в боковой панели или дождитесь автоматической загрузки.
+        Для этой лиги пока нет цен.
+        Нажмите «Обновить» или дождитесь автоматической загрузки.
       </div>
     );
   }
 
+  const remainingFees = followRoute?.steps.slice(followStep).map(step => step.gold_cost) ?? [];
+  const knownFees = remainingFees.filter((fee): fee is number => fee !== null);
+
+  function routeCard(route: FlipRouteDto, following = false) {
+    const opened = (following ? openAlternative : expandedIndex) === route.index;
+    const setOpen = following ? setOpenAlternative : setExpandedIndex;
+    return <div className="route-item" key={route.index}>
+      <RouteSummary route={route} opened={opened} toggle={() => setOpen(opened ? null : route.index)} />
+      {opened && <RouteDetails route={route} start={following ? undefined : () => handleToggleFollow(route)} />}
+    </div>;
+  }
+
   return (
     <div className="space-y-6">
-      {/* Follow Mode Banner */}
-      {followRoute && (
-        <section className="rounded-xl border border-[var(--scanner-accent)] bg-[#242019] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--scanner-accent)]">
-                Следование маршруту · Шаг {followStep + 1} из {followRoute.steps.length}
-              </div>
-              <div className="mt-1 text-base font-semibold text-[var(--scanner-ink)]">
-                {formatNumber(followRoute.spent)} → {formatNumber(followRoute.final_amount)}{" "}
-                {followRoute.base_name} ({followRoute.margin_pct >= 0 ? "+" : ""}
-                {followRoute.margin_pct.toFixed(1)}%)
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFollowRoute(null)}
-              className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-1.5 text-xs font-medium text-[var(--scanner-muted)] hover:text-[var(--scanner-ink)] cursor-pointer"
-            >
-              Завершить следование
-            </button>
-          </div>
-
-          {followRoute.steps[followStep] && (() => {
-            const st = followRoute.steps[followStep];
-            return (
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--scanner-border)] bg-[#171920]/80 p-4">
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2">
-                    {st.give_icon && (
-                      <img src={st.give_icon} alt="" className="h-8 w-8 object-contain" />
-                    )}
-                    <div>
-                      <div className="text-xs text-[var(--scanner-muted)]">Отдать</div>
-                      <div className="text-base font-semibold text-[var(--scanner-ink)]">
-                        {formatNumber(st.paid)} × {st.give_name}
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight className="h-5 w-5 text-[var(--scanner-accent)]" />
-                  <div className="flex items-center gap-2">
-                    {st.get_icon && (
-                      <img src={st.get_icon} alt="" className="h-8 w-8 object-contain" />
-                    )}
-                    <div>
-                      <div className="text-xs text-[var(--scanner-muted)]">Получить</div>
-                      <div className="text-base font-semibold text-emerald-300">
-                        {formatNumber(st.received)} × {st.get_name}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={followStep === 0}
-                    onClick={() => setFollowStep((s) => Math.max(0, s - 1))}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--scanner-border)] bg-[var(--scanner-surface)] px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    Назад
-                  </button>
-                  <button
-                    type="button"
-                    disabled={followStep >= followRoute.steps.length - 1}
-                    onClick={() =>
-                      setFollowStep((s) => Math.min(followRoute.steps.length - 1, s + 1))
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--scanner-accent)] bg-[#2a2620] px-3 py-1.5 text-xs font-medium text-[var(--scanner-accent)] disabled:opacity-40 cursor-pointer"
-                  >
-                    Далее
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-        </section>
-      )}
-
       {/* Filters Panel */}
-      <section className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-5 space-y-4">
-        <div className="grid gap-4 md:grid-cols-3">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-[var(--scanner-muted)]">Стартовый капитал в валюте</span>
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={capitalInput}
-              onChange={(e) => setCapitalInput(e.target.value)}
-              className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-[var(--scanner-muted)]">Конечная валюта расчёта</span>
-            <select
-              value={activeBase}
-              onChange={(e) => setSelectedBase(e.target.value)}
-              className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
-            >
-              {currencies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-[var(--scanner-muted)]">Максимальное количество золота</span>
-            <input
-              type="number"
-              min={0}
-              step={1000}
-              placeholder="Без лимита"
-              value={goldInput}
-              onChange={(e) => setGoldInput(e.target.value)}
-              className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-2 text-[var(--scanner-ink)] placeholder:text-[var(--scanner-muted)]/60 outline-none focus:border-[var(--scanner-accent)]"
-            />
-          </label>
+      {!followRoute && <section className="flip-filters">
+        <div className="flip-filter-amounts">
+          <NumberControl label="Стартовый капитал в валюте" value={capitalInput} min={1} onChange={setCapitalInput}
+            help="Подбор проверяет целые суммы в пределах ±15% от указанного капитала." />
+          <CurrencyPicker options={currencies} value={activeBase} onChange={setSelectedBase} />
+          <NumberControl label="Максимальное количество золота" value={goldInput} min={0} onChange={setGoldInput}
+            help="Учитываются только обмены, для которых известна комиссия." placeholder="Без лимита" gold />
         </div>
 
         {/* Blacklist */}
@@ -319,7 +236,7 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
               type="text"
               value={blacklistQuery}
               onChange={(e) => setBlacklistQuery(e.target.value)}
-              placeholder="Поиск валюты для исключения..."
+              placeholder="Выберите валюты"
               className="w-full rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-1.5 text-sm text-[var(--scanner-ink)] placeholder:text-[var(--scanner-muted)]/60 outline-none focus:border-[var(--scanner-accent)]"
             />
             {blacklistQuery.trim() !== "" && availableToExclude.length > 0 && (
@@ -344,20 +261,16 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
         </div>
 
         {/* Steps + Sort */}
-        <div className="grid gap-4 md:grid-cols-2 pt-1">
+        <div className="flip-filter-options">
           <div className="space-y-1.5">
             <div className="text-sm text-[var(--scanner-muted)]">Максимальное количество шагов</div>
-            <div className="flex gap-1.5">
+            <div className="flip-segments">
               {STEP_OPTIONS.map((step) => (
                 <button
                   key={step}
                   type="button"
                   onClick={() => setMaxSteps(step)}
-                  className={`flex-1 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors cursor-pointer ${
-                    maxSteps === step
-                      ? "border-[var(--scanner-accent)] bg-[#2a2620] text-[var(--scanner-accent)]"
-                      : "border-[var(--scanner-border)] bg-[#171920] text-[var(--scanner-muted)] hover:text-[var(--scanner-ink)]"
-                  }`}
+                  aria-pressed={maxSteps === step}
                 >
                   {step}
                 </button>
@@ -367,17 +280,13 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
 
           <div className="space-y-1.5">
             <div className="text-sm text-[var(--scanner-muted)]">Сортировка</div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flip-segments">
               {SORT_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setSortMode(opt.value)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    sortMode === opt.value
-                      ? "border-[var(--scanner-accent)] bg-[#2a2620] text-[var(--scanner-accent)]"
-                      : "border-[var(--scanner-border)] bg-[#171920] text-[var(--scanner-muted)] hover:text-[var(--scanner-ink)]"
-                  }`}
+                  aria-pressed={sortMode === opt.value}
                 >
                   {opt.label}
                 </button>
@@ -385,187 +294,64 @@ export function FlipView({ league, refreshNonce }: FlipViewProps) {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
 
-      {/* Routes List */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-[var(--scanner-ink)]">
-            Варианты маршрутов {data ? `(${data.routes.length})` : ""}
-          </h2>
-          {loading && (
-            <span className="text-xs text-[var(--scanner-muted)]">Пересчёт маршрутов...</span>
-          )}
-        </div>
-
-        {data && data.routes.length === 0 ? (
-          <div className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6 text-sm text-[var(--scanner-muted)]">
-            С этими настройками прибыльных маршрутов не найдено.
-            <div className="mt-1 text-xs">
-              Капитал: {formatNumber(capital)} · до {maxSteps} шагов
-              {goldBudget !== null ? ` · до ${formatNumber(goldBudget)} золота` : ""}
-              {activeBlacklist.length > 0 ? ` · исключено валют: ${activeBlacklist.length}` : ""}
-            </div>
+      {!followRoute && <small title="Начальная сумма может отличаться от указанной на 15% в обе стороны. Прибыль считается с запасом на случай изменения курса.">Как рассчитан маршрут</small>}
+      <section className="route-picker">
+        <div className="route-picker-title">Варианты маршрутов</div>
+        {loading && <small role="status">Пересчёт маршрутов…</small>}
+        {data?.routes.length === 0 && !followRoute && <div className="ported-info">
+          С этими настройками прибыльных маршрутов не найдено.
+          <div>Капитал: {formatNumber(capital)} · до {maxSteps} шагов
+            {goldBudget !== null && ` · до ${formatNumber(goldBudget)} золота`}
+            {activeBlacklist.length > 0 && ` · исключено валют: ${activeBlacklist.length}`}
           </div>
-        ) : (
-          data?.routes.map((route) => {
-            const isExpanded = expandedIndex === route.index;
-            return (
-              <div
-                key={`${route.index}-${route.spent}-${route.final_amount}`}
-                className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] overflow-hidden"
-              >
-                <div className="p-4 flex flex-wrap items-center justify-between gap-4">
-                  <div className="space-y-2 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--scanner-ink)]">
-                      <span className="text-xs text-[var(--scanner-muted)]">#{route.index + 1}</span>
-                      {route.steps.map((st, idx) => (
-                        <span key={`${st.give_id}-${idx}`} className="inline-flex items-center gap-1.5">
-                          {idx === 0 && (
-                            <>
-                              {st.give_icon && (
-                                <img src={st.give_icon} alt="" className="h-5 w-5 object-contain" />
-                              )}
-                              <span>{st.give_name}</span>
-                            </>
-                          )}
-                          <ArrowRight className="h-3.5 w-3.5 text-[var(--scanner-muted)]" />
-                          {st.get_icon && (
-                            <img src={st.get_icon} alt="" className="h-5 w-5 object-contain" />
-                          )}
-                          <span>{st.get_name}</span>
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--scanner-muted)]">
-                      <span>
-                        <strong className="text-[var(--scanner-ink)]">
-                          {formatNumber(route.spent)}
-                        </strong>{" "}
-                        →{" "}
-                        <strong className="text-emerald-300">
-                          {formatNumber(route.final_amount)}
-                        </strong>{" "}
-                        {route.base_name}
-                      </span>
-                      <span className="rounded bg-emerald-950/50 px-2 py-0.5 font-semibold text-emerald-300">
-                        +{formatNumber(route.profit)} ({route.margin_pct.toFixed(1)}%)
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Coins className="h-3.5 w-3.5 text-[var(--scanner-accent)]" />
-                        {route.total_gold !== null
-                          ? `${formatNumber(route.total_gold)}${route.gold_partial ? "+" : ""}`
-                          : "Нет ставок"}
-                      </span>
-                      <span
-                        className={`rounded border px-2 py-0.5 ${riskBadgeClass(route.risk_level)}`}
-                      >
-                        {route.risk_label}
-                      </span>
-                      {route.stability_checked > 0 && (
-                        <span>
-                          Окупался: {route.stability_profitable}/{route.stability_checked} ч.
-                        </span>
-                      )}
-                      {route.profit_per_10k_gold !== null && (
-                        <span>
-                          +{route.profit_per_10k_gold.toFixed(1)} / 10k золота
-                        </span>
-                      )}
-                    </div>
+        </div>}
+        <div className="route-picker-list">
+          {followRoute ? <>
+            {data?.routes.filter(route => route.index < followRoute.index).map(route => routeCard(route, true))}
+            <div className="flip-follow-card">
+              <div className="flip-follow-tab">Следование</div>
+              <div className="flip-follow-panel">
+                <RouteSummary route={followRoute} opened={expandedIndex === followRoute.index}
+                  toggle={() => setExpandedIndex(expandedIndex === followRoute.index ? null : followRoute.index)} />
+                {expandedIndex === followRoute.index && <div className="flip-follow-steps">
+                  <RouteDetails route={followRoute} />
+                  <div className="flip-follow-toolbar flip-follow-controls">
+                    <strong>{followStep < followRoute.steps.length
+                      ? `Текущий шаг ${followStep + 1} из ${followRoute.steps.length}` : "Маршрут завершён"}</strong>
+                    <button type="button" onClick={() => setFollowRoute(null)}>Завершить следование</button>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFollow(route)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--scanner-accent)] bg-[#2a2620] px-3 py-1.5 text-xs font-medium text-[var(--scanner-accent)] hover:bg-[#352f27] cursor-pointer"
-                    >
-                      <Navigation className="h-3.5 w-3.5" />
-                      Следовать
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedIndex(isExpanded ? null : route.index)}
-                      className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] p-1.5 text-[var(--scanner-muted)] hover:text-[var(--scanner-ink)] cursor-pointer"
-                    >
-                      {isExpanded ? (
-                        <ChevronUp className="h-4 w-4" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {isExpanded && (
-                  <div className="border-t border-[var(--scanner-border)] bg-[#171920]/60 p-4 overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="text-[var(--scanner-muted)] border-b border-[var(--scanner-border)]">
-                        <tr>
-                          <th className="pb-2 pr-4">Шаг</th>
-                          <th className="pb-2 pr-4">Отдать</th>
-                          <th className="pb-2 pr-4">Получить</th>
-                          <th className="pb-2 pr-4">Безопасный курс</th>
-                          <th className="pb-2 pr-4">Объём/ч</th>
-                          <th className="pb-2 pr-4">Изм. цены</th>
-                          <th className="pb-2">Золото</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--scanner-border)]/50">
-                        {route.steps.map((st, idx) => (
-                          <tr key={idx}>
-                            <td className="py-2 pr-4 text-[var(--scanner-muted)]">
-                              {idx + 1}
-                              {st.is_break_even && (
-                                <span
-                                  title="Узкое место по безубыточности"
-                                  className="ml-1.5 rounded bg-amber-950/60 px-1.5 py-0.5 text-[10px] text-amber-300"
-                                >
-                                  BE
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2 pr-4 font-medium text-[var(--scanner-ink)]">
-                              {formatNumber(st.paid)} × {st.give_name}
-                            </td>
-                            <td className="py-2 pr-4 font-medium text-emerald-300">
-                              {formatNumber(st.received)} × {st.get_name}
-                            </td>
-                            <td className="py-2 pr-4 text-[var(--scanner-muted)]">
-                              1 : {st.rate.toFixed(4)}
-                            </td>
-                            <td className="py-2 pr-4 text-[var(--scanner-muted)]">
-                              {st.hourly_volume !== null ? formatNumber(st.hourly_volume) : "—"}
-                            </td>
-                            <td className="py-2 pr-4">
-                              {st.price_change_pct !== null ? (
-                                <span
-                                  className={
-                                    st.price_change_pct >= 0 ? "text-emerald-300" : "text-rose-300"
-                                  }
-                                >
-                                  {st.price_change_pct >= 0 ? "+" : ""}
-                                  {st.price_change_pct.toFixed(1)}%
-                                </span>
-                              ) : (
-                                <span className="text-[var(--scanner-muted)]">—</span>
-                              )}
-                            </td>
-                            <td className="py-2 text-[var(--scanner-muted)]">
-                              {st.gold_cost !== null ? formatNumber(st.gold_cost) : "—"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                  {remainingFees.length > 0 && <small className="follow-note">
+                    {knownFees.length ? `Осталось по плану ${formatNumber(knownFees.reduce((sum, fee) => sum + fee, 0))} золота${knownFees.length < remainingFees.length ? " плюс неизвестные комиссии" : ""}`
+                      : "Комиссия оставшихся обменов неизвестна"}
+                  </small>}
+                  <small className="follow-note">{followRoute.stability_checked
+                    ? `Маршрут был бы прибыльным в ${followRoute.stability_profitable} из ${followRoute.stability_checked} часов, для которых есть цены.`
+                    : "Пока мало данных, чтобы проверить, был ли маршрут прибыльным в прошлые часы."}</small>
+                  {replay && !replay.failure && replay.quotes.length > 0 && <p className="ported-info">
+                    По новым ценам в конце маршрута получится примерно {formatNumber(replay.quotes.at(-1)![1])} × {followRoute.base_name}.
+                  </p>}
+                  {replay?.failure && <p role="status">
+                    По новым ценам шаг {followStep + replay.quotes.length + 1} выполнить не получится.
+                    {replay.failure === "missing" && " Для этой пары валют пока нет новой цены."}
+                    {replay.failure === "volume" && " За прошлый час обменяли слишком мало валюты для такой заявки."}
+                    {replay.failure === "zero" && " За эту сумму не получается купить даже одну единицу."}
+                  </p>}
+                  {followStep > 0 && <details className="flip-exchange"><summary>Выполненные обмены · {followStep}</summary>
+                    {followRoute.steps.slice(0, followStep).map((step, index) =>
+                      <FollowStep key={index} step={step} index={index} league={league} utc={utc} />)}
+                  </details>}
+                  {followRoute.steps.slice(followStep).map((step, offset) =>
+                    <FollowStep key={followStep + offset} step={step} quote={replay?.quotes[offset]}
+                      index={followStep + offset} league={league} utc={utc}
+                      complete={offset === 0 ? () => setFollowStep(current => current + 1) : undefined} />)}
+                </div>}
               </div>
-            );
-          })
-        )}
+            </div>
+            {data?.routes.filter(route => route.index > followRoute.index).map(route => routeCard(route, true))}
+          </> : data?.routes.map(route => routeCard(route))}
+        </div>
       </section>
     </div>
   );

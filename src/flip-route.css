@@ -1,0 +1,84 @@
+.route-picker { display: flex; flex-direction: column; gap: .45rem; margin: 0; container-type: inline-size; }
+.route-picker-title { font-size: .875rem; color: var(--st-text-color); }
+.route-picker-list { display: flex; flex-direction: column; gap: .45rem; }
+.route-item {
+    background: #20232b; border: 1px solid #383c46; border-radius: .65rem;
+}
+.route-item:hover { border-color: #575f6d; }
+.route-option {
+    display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+    width: 100%; padding: .6rem .85rem; text-align: left; cursor: pointer;
+    color: var(--st-text-color); font: inherit;
+    background: transparent; border: 0; border-radius: .65rem;
+}
+.route-option[aria-expanded="true"] { background: #282e39; border-radius: .6rem .6rem 0 0; }
+.route-chain { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; min-width: 0; }
+.route-rank { color: #b1b5c0; font-weight: 650; margin-inline-end: .2rem; font-variant-numeric: tabular-nums; }
+.route-chain img { width: 28px; height: 28px; object-fit: contain; display: block; flex-shrink: 0; }
+.route-arrow { color: #efb571; font-weight: 700; }
+.route-badge {
+    padding: .15rem .45rem; border-radius: .35rem;
+    background: #2c303a; font-size: .8rem; color: #f2f0ec;
+}
+.route-metrics {
+    display: inline-flex; align-items: center; gap: .4rem;
+    margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.route-amount { display: inline-flex; align-items: center; gap: .25rem; }
+.route-profit { color: #8fdbb2; font-weight: 700; }
+.route-metrics img { width: 20px; height: 20px; object-fit: contain; }
+.route-risk { font-size: .8rem; color: #e7cbab; white-space: normal; }
+.route-gold { display: inline-flex; align-items: center; gap: .25rem; color: #f6c58d; font-size: .9rem; }
+.route-margin { color: #b1b5c0; font-size: .9rem; }
+.route-details {
+    margin: 0; padding: .8rem 1rem;
+    border-top: 1px solid #383c46;
+}
+.route-details[hidden] { display: none; }
+.route-detail-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .7rem;
+    margin: 0 0 .65rem;
+}
+.route-detail-grid dt { color: #c5bdba; font-size: .8rem; }
+.route-detail-grid dd { display: flex; align-items: center; margin: .15rem 0 0; font-weight: 700; }
+.route-detail-grid img { width: 22px; height: 22px; margin-inline-start: .3rem; object-fit: contain; }
+.route-details-note { color: #c5bdba; font-size: .82rem; line-height: 1.45; margin: 0 0 .7rem; }
+.route-details-note span { display: block; }
+.route-details-note span + span { margin-top: .2rem; }
+.route-follow:focus-visible { outline: 2px solid #e6ecf5; outline-offset: 2px; }
+.route-follow {
+    background: #efb571; color: #25190f; border: 0; border-radius: .45rem;
+    padding: .45rem .85rem; cursor: pointer; font: inherit; font-weight: 650;
+}
+.route-chevron {
+    display: inline-grid; place-items: center; flex: 0 0 2.5rem;
+    min-height: 2rem; color: #efb571; border: 1px solid transparent; border-radius: .45rem;
+}
+.route-option:hover .route-chevron { background: #30343e; }
+.route-option:focus-visible { outline: none; }
+.route-option:focus-visible .route-chevron { outline: 2px solid #a7b3c5; outline-offset: -2px; }
+.route-option[aria-expanded="true"] .route-chevron svg { transform: rotate(180deg); }
+.route-picker-title:empty { display: none; }
+.route-picker.is-following { margin: 0; }
+.route-picker.is-following .route-item { border: 0; background: transparent; }
+.route-picker.is-following .route-option {
+    border: 0; box-shadow: none; border-radius: 0; background: transparent;
+    padding: .6rem .85rem;
+}
+.route-picker.is-following .route-details {
+    margin: 0; padding: .8rem 1rem; border: 0; border-top: 1px solid #45424a;
+    border-radius: 0; background: transparent;
+}
+.route-picker.is-following .route-details-note { margin-bottom: .65rem; }
+@container (max-width: 40rem) {
+    .route-option {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 2.5rem;
+        grid-template-areas: "chain chevron" "metrics metrics" "risk risk";
+        gap: .3rem .5rem;
+    }
+    .route-chain { grid-area: chain; }
+    .route-metrics { grid-area: metrics; margin-inline-start: 0; flex-wrap: wrap; }
+    .route-risk { grid-area: risk; }
+    .route-chevron { grid-area: chevron; }
+}

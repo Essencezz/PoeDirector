@@ -71,7 +71,7 @@ export interface FlipStepDto {
   hourly_volume: number | null;
   price_change_pct: number | null;
   gold_cost: number | null;
-  is_break_even: boolean;
+  break_even_received: number | null;
 }
 
 export interface FlipRouteDto {
@@ -212,4 +212,75 @@ export async function saveFlipBlacklist(league: string, blacklist: string[]): Pr
     return;
   }
   return invoke<void>("save_flip_blacklist", { league, blacklist });
+}
+
+export interface MarketCurrency {
+  id: string;
+  name: string;
+  icon: string | null;
+  points: [number, number][];
+}
+
+export interface MarketHistory {
+  currencies: MarketCurrency[];
+  favorites: string[];
+}
+
+export function getMarketHistory(league: string, hours: number): Promise<MarketHistory> {
+  return isTauriRuntime()
+    ? invoke("get_market_history", { league, hours })
+    : Promise.resolve({ currencies: [], favorites: [] });
+}
+
+export function saveMarketFavorites(favorites: string[]): Promise<void> {
+  return invoke("save_market_favorites", { favorites });
+}
+
+export interface CraftItem {
+  name: string;
+  rarity: string;
+  level: number | null;
+  tier: number | null;
+  blocked: boolean;
+  item_class: string;
+  affixes: string[];
+}
+
+export function parseCraftItem(text: string): Promise<[CraftItem, CraftPool[]]> {
+  return invoke("parse_craft_item", { text });
+}
+
+export interface CraftModifier { id: string; name: string; side: string }
+export interface CraftPool { name: string; modifiers: CraftModifier[]; matches: string[][] }
+export interface CraftOutcome extends CraftModifier { tiers: [number, number | null][]; weight: number | null }
+export interface CraftAction {
+  name: string;
+  rarity: string;
+  chance: number | null;
+  outcomes: CraftOutcome[];
+}
+
+export function getCraftActions(request: {
+  pool: string;
+  rarity: string;
+  level: number;
+  tier: number;
+  mods: string[];
+  tablet_limit: number;
+}): Promise<CraftAction[]> {
+  return invoke("get_craft_actions", { request });
+}
+
+export function getCraftPrices(league: string): Promise<Record<string, number>> {
+  return invoke("get_craft_prices", { league });
+}
+
+export function pollMarketHistory(league: string, hours: number): Promise<boolean> {
+  return isTauriRuntime() ? invoke("poll_market_history", { league, hours }) : Promise.resolve(false);
+}
+
+export interface RouteReplay { quotes: [number, number][]; failure: string | null }
+
+export function replayFlipRoute(league: string, pairs: [string, string][], amount: number): Promise<RouteReplay> {
+  return invoke("replay_flip_route", { league, pairs, amount });
 }

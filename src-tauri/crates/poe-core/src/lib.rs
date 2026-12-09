@@ -1,6 +1,8 @@
+pub mod craft;
 pub mod currency;
 pub mod error;
 pub mod flips;
+pub mod market;
 pub mod sources;
 pub mod storage;
 

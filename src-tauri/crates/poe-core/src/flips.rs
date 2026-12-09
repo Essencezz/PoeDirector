@@ -60,7 +60,7 @@ pub struct FlipStepDto {
     pub hourly_volume: Option<i64>,
     pub price_change_pct: Option<f64>,
     pub gold_cost: Option<i64>,
-    pub is_break_even: bool,
+    pub break_even_received: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -263,6 +263,16 @@ pub fn route_risk_level(steps: &[(Rate, i64, i64)]) -> usize {
 
 pub fn replay_route(
     path: &[&Rate],
+    amount: i64,
+    rates: &HashMap<(String, String), Rate>,
+    gold_budget: Option<i64>,
+    gold_fees: &HashMap<String, i64>,
+) -> (Vec<(Rate, i64, i64)>, Option<&'static str>) {
+    replay_pairs(path.iter().map(|step| (step.give.as_str(), step.get.as_str())), amount, rates, gold_budget, gold_fees)
+}
+
+fn replay_pairs<'a>(
+    path: impl ExactSizeIterator<Item = (&'a str, &'a str)>,
     mut amount: i64,
     rates: &HashMap<(String, String), Rate>,
     gold_budget: Option<i64>,
@@ -270,8 +280,8 @@ pub fn replay_route(
 ) -> (Vec<(Rate, i64, i64)>, Option<&'static str>) {
     let mut steps = Vec::with_capacity(path.len());
     let mut gold: i64 = 0;
-    for leg in path {
-        let Some(edge) = rates.get(&(leg.give.clone(), leg.get.clone())) else {
+    for (give, get) in path {
+        let Some(edge) = rates.get(&(give.to_owned(), get.to_owned())) else {
             return (steps, Some("missing"));
         };
         if let Some(max_in) = edge.max_input {
@@ -939,6 +949,37 @@ const RISK_LABELS: [&str; 4] = [
     "Высокий риск",
 ];
 
+fn market_rows(conn: &Connection, league: &str, cutoff: i64, boundary: i64) -> Result<Vec<MarketRow>, CoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT item, unit, seen, raw FROM stats
+         WHERE league = ?1 AND source = 'GGG' AND seen >= ?2 AND seen < ?3",
+    )?;
+    let rows = stmt.query_map(params![league, cutoff, boundary], |row| {
+        Ok(MarketRow { item: row.get(0)?, unit: row.get(1)?, seen: row.get(2)?, raw: row.get(3)? })
+    })?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+#[derive(Serialize)]
+pub struct RouteReplay {
+    pub quotes: Vec<(i64, i64)>,
+    pub failure: Option<&'static str>,
+}
+
+pub fn latest_route_replay(
+    conn: &Connection, league: &str, pairs: &[(String, String)], amount: i64,
+) -> Result<RouteReplay, CoreError> {
+    let boundary = chrono::Utc::now().timestamp().div_euclid(3600) * 3600;
+    let markets = market_rows(conn, league, boundary - 3600, boundary)?;
+    let rates = historical_rates(&markets).into_iter()
+        .map(|rate| ((rate.give.clone(), rate.get.clone()), rate)).collect();
+    let (steps, failure) = replay_pairs(
+        pairs.iter().map(|(give, get)| (give.as_str(), get.as_str())),
+        amount, &rates, None, gold_fees_map(),
+    );
+    Ok(RouteReplay { quotes: steps.into_iter().map(|(_, paid, received)| (paid, received)).collect(), failure })
+}
+
 pub fn compute_flips(conn: &Connection, req: &FlipRequest) -> Result<FlipResponse, CoreError> {
     let boundary = (now_epoch() / 3600) * 3600;
     compute_flips_at(conn, req, boundary)
@@ -952,21 +993,7 @@ pub fn compute_flips_at(
     let history_hours = ROUTE_CHECK_HOURS + 1;
     let cutoff = boundary - history_hours * 3600;
 
-    let markets: Vec<MarketRow> = {
-        let mut stmt = conn.prepare(
-            "SELECT item, unit, seen, raw FROM stats
-             WHERE league = ?1 AND source = 'GGG' AND seen >= ?2 AND seen < ?3",
-        )?;
-        let rows = stmt.query_map(params![req.league, cutoff, boundary], |r| {
-            Ok(MarketRow {
-                item: r.get(0)?,
-                unit: r.get(1)?,
-                seen: r.get(2)?,
-                raw: r.get(3)?,
-            })
-        })?;
-        rows.collect::<Result<Vec<_>, _>>()?
-    };
+    let markets = market_rows(conn, &req.league, cutoff, boundary)?;
 
     let history = route_market_history(&markets, boundary, ROUTE_CHECK_HOURS);
 
@@ -1104,7 +1131,7 @@ pub fn compute_flips_at(
                 None
             };
 
-            let (be_index, _, _) = break_even_step(&steps);
+            let (be_index, _, be_received) = break_even_step(&steps);
             let step_dtos: Vec<FlipStepDto> = steps
                 .into_iter()
                 .enumerate()
@@ -1128,7 +1155,7 @@ pub fn compute_flips_at(
                         hourly_volume: edge.hourly_volume,
                         price_change_pct,
                         gold_cost: costs[step_idx],
-                        is_break_even: step_idx == be_index,
+                        break_even_received: (step_idx == be_index).then_some(be_received),
                     }
                 })
                 .collect();

@@ -624,3 +624,48 @@ mod tests {
         assert_eq!(populated.last_checked_label, "2023-11-14 22:15:20 UTC");
     }
 }
+
+pub async fn poll_ggg_history(
+    db_path: &Path,
+    client: &Client,
+    league: &str,
+    hours: i64,
+    use_utc: bool,
+) -> Result<bool, CoreError> {
+    let now = now_epoch();
+    let boundary = now.div_euclid(3600) * 3600;
+    let next = {
+        let conn = open_db(db_path)?;
+        let mut query = conn.prepare(
+            "SELECT EXISTS(SELECT 1 FROM stats WHERE league = ?1 AND source = 'GGG' AND seen = ?2),
+                    EXISTS(SELECT 1 FROM cache WHERE url = ?3 AND until > ?4)",
+        )?;
+        let mut next = None;
+        for offset in 1..=hours.clamp(3, 169) {
+            let hour = boundary - offset * 3600;
+            let url = format!("{GGG_URL}/{hour}");
+            let (saved, cached): (bool, bool) = query.query_row(
+                params![league, hour, url, now],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            if !cached && !saved {
+                next = Some((hour, if offset == 1 { 300 } else { 3600 }));
+                break;
+            }
+        }
+        next
+    };
+    let Some((hour, interval)) = next else { return Ok(false) };
+    match fetch_ggg_hour(db_path, client, "", Some(hour), interval, use_utc).await {
+        Ok((_, added)) => {
+            let conn = open_db(db_path)?;
+            conn.execute(
+                "INSERT OR REPLACE INTO ggg_checks (league, checked) VALUES (?1, ?2)",
+                params![league, now_epoch()],
+            )?;
+            Ok(added > 0)
+        }
+        Err(CoreError::FetchCooldown { .. }) => Ok(false),
+        Err(error) => Err(error),
+    }
+}

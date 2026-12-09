@@ -28,11 +28,11 @@ export function SettingsView({
   onCheckNow,
 }: SettingsViewProps) {
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6">
-        <h3 className="text-base font-semibold text-[var(--scanner-ink)]">При запуске</h3>
+    <div className="space-y-4">
+      <section className="settings-launch border">
+        <h3 className="text-2xl font-bold text-[var(--scanner-ink)]">При запуске</h3>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid gap-4">
           <label className="flex flex-col gap-1.5 text-sm">
             <span className="text-[var(--scanner-muted)]">Стартовая вкладка</span>
             <select
@@ -43,7 +43,7 @@ export function SettingsView({
                   startup: e.target.value,
                 })
               }
-              className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
+              className="max-w-md rounded-lg border border-[var(--scanner-border)] bg-[#252932] px-3 py-2 text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
             >
               {STARTUP_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -53,7 +53,7 @@ export function SettingsView({
             </select>
           </label>
 
-          <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--scanner-border)] bg-[#171920]/70 px-4 py-3 text-sm cursor-pointer">
+          <label className="flex items-center justify-between gap-3 settings-toggle text-sm cursor-pointer">
             <span className="text-[var(--scanner-ink)]">Запоминать последнюю лигу</span>
             <input
               type="checkbox"
@@ -71,17 +71,12 @@ export function SettingsView({
         </div>
       </section>
 
-      <section className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6">
-        <h3 className="text-base font-semibold text-[var(--scanner-ink)]">Рыночные данные</h3>
+      <section className="settings-market border">
+        <h3 className="text-2xl font-bold text-[var(--scanner-ink)]">Рыночные данные</h3>
 
-        <div className="mt-4 space-y-3">
-          <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--scanner-border)] bg-[#171920]/70 px-4 py-3 text-sm cursor-pointer">
-            <div>
-              <div className="text-[var(--scanner-ink)]">Автообновление GGG</div>
-              <div className="text-xs text-[var(--scanner-muted)]">
-                Пока PoeDirector открыт, он каждый час проверяет, появились ли новые цены.
-              </div>
-            </div>
+        <div className="mt-4 space-y-5">
+          <label className="flex items-center justify-between gap-3 settings-toggle text-sm cursor-pointer">
+            <span>Автообновление GGG</span>
             <input
               type="checkbox"
               checked={settings.auto_update}
@@ -94,8 +89,9 @@ export function SettingsView({
               className="h-4 w-4 shrink-0 accent-[var(--scanner-accent)] cursor-pointer"
             />
           </label>
+          <p className="text-sm text-[var(--scanner-muted)]">Пока PoeDirector открыт, он каждый час проверяет, появились ли новые цены.</p>
 
-          <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--scanner-border)] bg-[#171920]/70 px-4 py-3 text-sm cursor-pointer">
+          <label className="flex items-center justify-between gap-3 settings-toggle text-sm cursor-pointer">
             <span className="text-[var(--scanner-ink)]">Показывать время в UTC</span>
             <input
               type="checkbox"
@@ -113,16 +109,16 @@ export function SettingsView({
 
         <div className="my-5 border-t border-[var(--scanner-border)]" />
 
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="settings-data-status grid items-center gap-4 sm:grid-cols-[2fr_1fr]">
           <div>
             <div className="text-sm font-semibold text-[var(--scanner-ink)]">Состояние данных</div>
-            <div className="text-xs text-[var(--scanner-muted)]">Лига · {league}</div>
+            <div className="text-sm text-[var(--scanner-muted)]">Лига · {league}</div>
           </div>
           <button
             type="button"
             onClick={onCheckNow}
             disabled={refreshing}
-            className="inline-flex items-center gap-2 rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-4 py-2 text-sm font-medium text-[var(--scanner-ink)] transition-colors hover:border-[var(--scanner-accent)] hover:text-[var(--scanner-accent)] disabled:opacity-50 cursor-pointer"
+            className="inline-flex justify-center items-center gap-2 rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-4 py-2 text-sm font-medium text-[var(--scanner-ink)] transition-colors hover:border-[var(--scanner-accent)] hover:text-[var(--scanner-accent)] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             <span>{refreshing ? "Проверяю..." : "Проверить сейчас"}</span>
@@ -135,16 +131,16 @@ export function SettingsView({
           </div>
         )}
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div className="rounded-lg border border-[var(--scanner-border)] bg-[#171920]/60 p-3.5">
-            <div className="text-xs text-[var(--scanner-muted)]">Цены за час, начавшийся в</div>
-            <div className="mt-1 text-sm font-medium text-[var(--scanner-ink)]">
+        <div className="settings-data-times mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <div className="text-sm text-[var(--scanner-muted)]">Цены за час, начавшийся в</div>
+            <div className="mt-4 text-base text-[var(--scanner-ink)]">
               {marketStatus?.latest_hour_label ?? "Нет данных"}
             </div>
           </div>
-          <div className="rounded-lg border border-[var(--scanner-border)] bg-[#171920]/60 p-3.5">
-            <div className="text-xs text-[var(--scanner-muted)]">Последняя проверка</div>
-            <div className="mt-1 text-sm font-medium text-[var(--scanner-ink)]">
+          <div>
+            <div className="text-sm text-[var(--scanner-muted)]">Последняя проверка</div>
+            <div className="mt-4 text-base text-[var(--scanner-ink)]">
               {marketStatus?.last_checked_label ?? "Ещё не выполнялась"}
             </div>
           </div>

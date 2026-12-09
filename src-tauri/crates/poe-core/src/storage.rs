@@ -128,28 +128,21 @@ pub fn load_settings(conn: &Connection) -> Result<AppSettings, CoreError> {
 }
 
 pub fn save_settings(conn: &Connection, settings: &AppSettings) -> Result<(), CoreError> {
-    save_preference(conn, "startup", &settings.startup)?;
-    save_preference(conn, "last_tab", &settings.last_tab)?;
-    save_preference(
-        conn,
-        "remember_league",
-        if settings.remember_league { "1" } else { "0" },
+    conn.execute(
+        "INSERT INTO preferences (name, value) VALUES
+         ('startup', ?1), ('last_tab', ?2), ('remember_league', ?3),
+         ('last_league', ?4), ('auto_update', ?5), ('use_utc', ?6)
+         ON CONFLICT(name) DO UPDATE SET value = excluded.value
+         WHERE preferences.value IS NOT excluded.value",
+        params![
+            settings.startup,
+            settings.last_tab,
+            if settings.remember_league { "1" } else { "0" },
+            if settings.remember_league { settings.last_league.as_str() } else { "" },
+            if settings.auto_update { "1" } else { "0" },
+            if settings.use_utc { "1" } else { "0" },
+        ],
     )?;
-    save_preference(
-        conn,
-        "last_league",
-        if settings.remember_league {
-            &settings.last_league
-        } else {
-            ""
-        },
-    )?;
-    save_preference(
-        conn,
-        "auto_update",
-        if settings.auto_update { "1" } else { "0" },
-    )?;
-    save_preference(conn, "use_utc", if settings.use_utc { "1" } else { "0" })?;
     Ok(())
 }
 
@@ -284,4 +277,23 @@ mod tests {
             vec!["Dawn of the Hunt", "Standard", "Hardcore"]
         );
     }
+}
+
+pub fn list_craft_builds(conn: &Connection, league: &str, class: &str) -> Result<Vec<serde_json::Value>, CoreError> {
+    let mut stmt = conn.prepare("SELECT build FROM craft_ninja_builds WHERE league = ?1 AND class = ?2")?;
+    let rows = stmt.query_map(params![league, class], |row| row.get::<_, String>(0))?;
+    rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+}
+
+pub fn save_craft_build(conn: &Connection, league: &str, build: &serde_json::Value) -> Result<(), CoreError> {
+    let required = |key: &str| build[key].as_str().filter(|value| !value.is_empty())
+        .ok_or_else(|| CoreError::Message("В билде отсутствует профиль или класс.".to_owned()));
+    let url = required("url")?;
+    let class = required("character_class")?;
+    conn.execute(
+        "INSERT INTO craft_ninja_builds (league, url, class, build) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(league, url) DO UPDATE SET class=excluded.class, build=excluded.build",
+        params![league, url, class, serde_json::to_string(build)?],
+    )?;
+    Ok(())
 }

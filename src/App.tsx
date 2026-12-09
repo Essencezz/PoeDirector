@@ -1,28 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeftRight, BarChart3, Hammer, RefreshCw, Settings } from "lucide-react";
+import { MarketView } from "./components/MarketView";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, BarChart3, Hammer, ChevronsLeft, ChevronsRight, RefreshCw, Settings, X } from "lucide-react";
 import { FlipView } from "./components/FlipView";
 import { SettingsView } from "./components/SettingsView";
 import {
-  getAppInfo,
   getLeagues,
   getMarketStatus,
   getSettings,
-  isTauriRuntime,
+  pollMarketHistory,
   refreshGggLatest,
   refreshLeagues,
   updateSettings,
-  type AppInfo,
   type AppSettings,
   type LeagueCatalog,
   type MarketStatus,
 } from "./lib/tauri";
+
+const CraftView = lazy(() => import("./components/CraftView").then(module => ({ default: module.CraftView })));
 
 type SectionId = "flip" | "market" | "craft" | "settings";
 
 interface NavItem {
   id: SectionId;
   label: string;
-  description: string;
+
   icon: typeof ArrowLeftRight;
 }
 
@@ -30,25 +31,21 @@ const SECTIONS: NavItem[] = [
   {
     id: "flip",
     label: "Флип валюты",
-    description: "Расчёт валютных маршрутов, лимитов золота и теоретических циклов.",
     icon: ArrowLeftRight,
   },
   {
     id: "market",
     label: "Обзор рынка",
-    description: "История курсов GGG / poe.ninja и быстрый поиск предметов на Trade.",
     icon: BarChart3,
   },
   {
     id: "craft",
     label: "Калькулятор крафта",
-    description: "Калькулятор шансов, весов модов и эталонные билды.",
     icon: Hammer,
   },
   {
     id: "settings",
     label: "Настройки",
-    description: "Параметры запуска, автообновления рынка и локальной базы.",
     icon: Settings,
   },
 ];
@@ -63,6 +60,7 @@ function resolveInitialTab(settings: AppSettings): SectionId {
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<SectionId>("flip");
+  const [visited, setVisited] = useState<Set<SectionId>>(() => new Set());
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [catalog, setCatalog] = useState<LeagueCatalog>({
     leagues: ["Standard", "Hardcore"],
@@ -71,12 +69,31 @@ export default function App() {
   });
   const [selectedLeague, setSelectedLeague] = useState<string>(""); // empty = auto (latest)
   const [marketStatus, setMarketStatus] = useState<MarketStatus | null>(null);
-  const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768);
   const [refreshingGgg, setRefreshingGgg] = useState(false);
-  const [refreshingLeagues, setRefreshingLeagues] = useState(false);
+
+  const [marketPeriod, setMarketPeriod] = useState(24);
+  const pollRunning = useRef(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveRevision = useRef(0);
+  const statusRevision = useRef(0);
+
+  const persistSettings = useCallback((next: AppSettings) => {
+    const revision = ++saveRevision.current;
+    saveQueue.current = saveQueue.current.then(async () => {
+      if (revision !== saveRevision.current) return;
+      try {
+        const saved = await updateSettings(next);
+        if (revision === saveRevision.current) setSettings(saved);
+      } catch (error) {
+        if (revision === saveRevision.current) setErrorText(String(error));
+      }
+    });
+  }, []);
 
   const effectiveLeague = selectedLeague || catalog.latest || "Standard";
 
@@ -84,23 +101,22 @@ export default function App() {
     let cancelled = false;
     async function bootstrap() {
       try {
-        const [info, loadedSettings, loadedCatalog] = await Promise.all([
-          getAppInfo(),
+        const [loadedSettings, loadedCatalog] = await Promise.all([
           getSettings(),
           getLeagues(),
         ]);
         if (cancelled) return;
-        setAppInfo(info);
         setSettings(loadedSettings);
         setCatalog(loadedCatalog);
 
         const initialTab = resolveInitialTab(loadedSettings);
         setActiveSection(initialTab);
+        setVisited(new Set([initialTab]));
         if (loadedSettings.remember_league && loadedSettings.last_league) {
           setSelectedLeague(loadedSettings.last_league);
         }
         if (loadedSettings.last_tab !== initialTab) {
-          void updateSettings({ ...loadedSettings, last_tab: initialTab });
+          persistSettings({ ...loadedSettings, last_tab: initialTab });
         }
 
         // Sync league catalog from poe.ninja in background
@@ -121,29 +137,54 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [persistSettings]);
 
   const loadStatus = useCallback(async (league: string) => {
+    const revision = ++statusRevision.current;
     try {
       const status = await getMarketStatus(league);
-      setMarketStatus(status);
+      if (revision === statusRevision.current) setMarketStatus(status);
     } catch (err: unknown) {
-      setErrorText(err instanceof Error ? err.message : String(err));
+      if (revision === statusRevision.current) setErrorText(String(err));
     }
   }, []);
 
+  const ready = settings !== null;
   useEffect(() => {
-    if (!effectiveLeague) return;
+    if (!ready) return;
     void loadStatus(effectiveLeague);
-  }, [effectiveLeague, settings?.use_utc, loadStatus]);
+  }, [effectiveLeague, ready, settings?.use_utc, loadStatus]);
+
+  useEffect(() => {
+    if (!settings?.auto_update || refreshingGgg) return;
+    let active = true;
+    const hours = activeSection === "market" ? marketPeriod + 1 : activeSection === "flip" ? 5 : 3;
+    async function poll() {
+      if (pollRunning.current) return;
+      pollRunning.current = true;
+      try {
+        if (await pollMarketHistory(effectiveLeague, hours) && active) {
+          setRefreshNonce(current => current + 1);
+          void loadStatus(effectiveLeague);
+        }
+      } catch {
+        if (active) setErrorText("Не удалось обновить цены. Пока показываем последние сохранённые данные.");
+      } finally {
+        pollRunning.current = false;
+      }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), 15_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [settings?.auto_update, refreshingGgg, activeSection, marketPeriod, effectiveLeague, loadStatus]);
 
   const handleSelectSection = (id: SectionId) => {
+    if (id === activeSection || !settings) return;
+    setVisited(current => current.has(id) ? current : new Set([...current, id]));
     setActiveSection(id);
-    if (settings) {
-      const next = { ...settings, last_tab: id };
-      setSettings(next);
-      void updateSettings(next);
-    }
+    const next = { ...settings, last_tab: id };
+    setSettings(next);
+    persistSettings(next);
   };
 
   const handleLeagueChange = (value: string) => {
@@ -152,18 +193,13 @@ export default function App() {
     if (settings && settings.remember_league) {
       const next = { ...settings, last_league: value };
       setSettings(next);
-      void updateSettings(next);
+      persistSettings(next);
     }
   };
 
-  const handleUpdateSettings = async (next: AppSettings) => {
+  const handleUpdateSettings = (next: AppSettings) => {
     setSettings(next);
-    try {
-      const saved = await updateSettings(next);
-      setSettings(saved);
-    } catch (err: unknown) {
-      setErrorText(err instanceof Error ? err.message : String(err));
-    }
+    persistSettings(next);
   };
 
   const handleRefreshGgg = async () => {
@@ -182,18 +218,6 @@ export default function App() {
     }
   };
 
-  const handleRefreshLeagues = async () => {
-    setRefreshingLeagues(true);
-    try {
-      const fresh = await refreshLeagues();
-      setCatalog(fresh);
-    } catch (err: unknown) {
-      setErrorText(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRefreshingLeagues(false);
-    }
-  };
-
   const current = SECTIONS.find((s) => s.id === activeSection) ?? SECTIONS[0];
   const leagueOptions = Array.from(
     new Set([
@@ -202,162 +226,69 @@ export default function App() {
     ])
   );
 
+  function navigationButton(section: NavItem) {
+    const Icon = section.icon;
+    return <button key={section.id} title={section.label} aria-label={section.label}
+      aria-current={activeSection === section.id ? "page" : undefined}
+      onClick={() => handleSelectSection(section.id)}>
+      <Icon size={18} /><span>{section.label}</span>
+    </button>;
+  }
+
   return (
-    <div className="min-h-screen bg-[var(--scanner-bg)] text-[var(--scanner-ink)] flex">
-      {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-[var(--scanner-border)] bg-[#1b1e25] flex flex-col justify-between p-4">
-        <div className="space-y-4">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
-              <span className="rounded border border-[#4a4141] bg-[#171920] px-2 py-0.5 text-[11px] font-semibold tracking-wider text-[var(--scanner-accent)] uppercase">
-                PoE 2
-              </span>
-              <span className="text-base font-semibold tracking-tight">PoeDirector</span>
-            </div>
-          </div>
-
-          {/* League Selector */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[var(--scanner-muted)] px-1">
-              <span>Лига</span>
-              <button
-                type="button"
-                onClick={() => void handleRefreshLeagues()}
-                disabled={refreshingLeagues}
-                title="Обновить список лиг из poe.ninja"
-                className="inline-flex items-center gap-1 hover:text-[var(--scanner-accent)] disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-3 w-3 ${refreshingLeagues ? "animate-spin" : ""}`} />
-              </button>
-            </div>
-            <select
-              value={selectedLeague}
-              onChange={(e) => handleLeagueChange(e.target.value)}
-              className="w-full rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-2 text-sm text-[var(--scanner-ink)] outline-none focus:border-[var(--scanner-accent)]"
-            >
-              <option value="">{catalog.latest} · авто</option>
-              {leagueOptions.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Market Freshness */}
-          <div className="rounded-xl border border-[var(--scanner-border)] bg-[#171920]/70 p-3 space-y-2.5">
-            <div className="text-xs text-[var(--scanner-muted)]">
-              {marketStatus?.freshness_label ?? "Загрузка статуса..."}
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleRefreshGgg()}
-              disabled={refreshingGgg}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--scanner-border)] bg-[var(--scanner-surface)] px-3 py-1.5 text-sm font-medium text-[var(--scanner-ink)] transition-colors hover:border-[var(--scanner-accent)] hover:text-[var(--scanner-accent)] disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshingGgg ? "animate-spin" : ""}`} />
-              <span>{refreshingGgg ? "Обновление..." : "Обновить"}</span>
-            </button>
-            {feedback && (
-              <div className="text-xs text-[var(--scanner-accent)] leading-snug">{feedback}</div>
-            )}
-          </div>
-
-          {/* Primary Navigation */}
-          <nav className="space-y-1 pt-2 border-t border-[var(--scanner-border)]">
-            {SECTIONS.filter((s) => s.id !== "settings").map((section) => {
-              const Icon = section.icon;
-              const isActive = section.id === activeSection;
-              return (
-                <button
-                  key={section.id}
-                  type="button"
-                  onClick={() => handleSelectSection(section.id)}
-                  className={`w-full flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
-                    isActive
-                      ? "border-[var(--scanner-accent)] bg-[#2a2620] text-[var(--scanner-accent)]"
-                      : "border-transparent text-[var(--scanner-muted)] hover:bg-[var(--scanner-surface)] hover:text-[var(--scanner-ink)]"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{section.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Footer Navigation & Info */}
-        <div className="space-y-3 pt-4 border-t border-[var(--scanner-border)]">
-          <button
-            type="button"
-            onClick={() => handleSelectSection("settings")}
-            className={`w-full flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
-              activeSection === "settings"
-                ? "border-[var(--scanner-accent)] bg-[#2a2620] text-[var(--scanner-accent)]"
-                : "border-transparent text-[var(--scanner-muted)] hover:bg-[var(--scanner-surface)] hover:text-[var(--scanner-ink)]"
-            }`}
-          >
-            <Settings className="h-4 w-4 shrink-0" />
-            <span>Настройки</span>
+    <div className={collapsed ? "director compact" : "director"}>
+      <aside className="director-sidebar">
+        <div className="sidebar-heading">
+          <strong>PoeDirector</strong>
+          <button onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}
+            aria-label={collapsed ? "Развернуть панель" : "Свернуть панель"}>
+            {collapsed ? <ChevronsRight size={20}/> : <ChevronsLeft size={20}/>}
           </button>
-
-          <div className="px-2 text-[11px] text-[var(--scanner-muted)]">
-            {appInfo ? (
-              <span>
-                v{appInfo.version} · {isTauriRuntime() ? appInfo.backend : "web preview"}
-              </span>
-            ) : (
-              <span>Инициализация...</span>
-            )}
-          </div>
         </div>
+        <div className="league-panel">
+          <label htmlFor="league-choice">Лига</label>
+          <span className="league-select">
+            <select id="league-choice" value={selectedLeague} onChange={e => handleLeagueChange(e.target.value)}>
+              <option value="">{catalog.latest} · авто</option>
+              {leagueOptions.map(name => <option key={name}>{name}</option>)}
+            </select>
+            {selectedLeague && <button type="button" aria-label="Выбирать лигу автоматически"
+              onClick={() => handleLeagueChange("")}><X size={13} /></button>}
+          </span>
+        </div>
+        <div className="market-freshness">
+          <div className="market-freshness-status">{marketStatus?.freshness_label ?? "Загрузка статуса..."}</div>
+          <button disabled={refreshingGgg} onClick={handleRefreshGgg}>
+            <RefreshCw size={16}/>{refreshingGgg ? "Обновление..." : "Обновить"}
+          </button>
+          {feedback && <div className="market-freshness-feedback">{feedback}</div>}
+        </div>
+        <nav className="section-navigation">{SECTIONS.filter(s => s.id !== "settings").map(navigationButton)}</nav>
+        <div className="navigation-footer">{navigationButton(SECTIONS[3])}</div>
       </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="border-b border-[var(--scanner-border)] bg-[#1d2028]/80 px-8 py-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-[var(--scanner-ink)]">
-                {current.label}
-              </h1>
-              <p className="mt-1 text-sm text-[var(--scanner-muted)]">{current.description}</p>
-            </div>
-            <span className="rounded-lg border border-[var(--scanner-border)] bg-[#171920] px-3 py-1.5 text-xs text-[var(--scanner-muted)]">
-              Лига: <strong className="text-[var(--scanner-ink)]">{effectiveLeague}</strong>
-            </span>
-          </div>
-          {errorText && (
-            <div className="mt-3 rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-2 text-sm text-red-300">
-              {errorText}
-            </div>
+      <div className="director-main">
+        <main className="director-content">
+          <header className="scanner-heading" data-section={activeSection}><h1>{current.label}</h1></header>
+          {errorText && <div role="alert">{errorText}</div>}
+          {visited.has("flip") && <div hidden={activeSection !== "flip"}>
+            <FlipView key={effectiveLeague} league={effectiveLeague} refreshNonce={refreshNonce}
+              utc={settings?.use_utc ?? false} active={activeSection === "flip"} />
+          </div>}
+          {activeSection === "settings" && settings && (
+            <SettingsView settings={settings} league={effectiveLeague} marketStatus={marketStatus}
+              refreshing={refreshingGgg} feedback={feedback}
+              onUpdateSettings={handleUpdateSettings}
+              onCheckNow={() => void handleRefreshGgg()} />
           )}
-        </header>
-
-        <main className="flex-1 p-8 max-w-6xl w-full">
-          {activeSection === "flip" ? (
-            <FlipView league={effectiveLeague} refreshNonce={refreshNonce} />
-          ) : activeSection === "settings" && settings ? (
-            <SettingsView
-              settings={settings}
-              league={effectiveLeague}
-              marketStatus={marketStatus}
-              refreshing={refreshingGgg}
-              feedback={feedback}
-              onUpdateSettings={(next) => void handleUpdateSettings(next)}
-              onCheckNow={() => void handleRefreshGgg()}
-            />
-          ) : (
-            <div className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6">
-              <div className="text-sm text-[var(--scanner-muted)]">
-                Раздел <strong className="text-[var(--scanner-ink)]">{current.label}</strong> готов к
-                переносу из Python в <code className="text-[var(--scanner-accent)]">poe-core</code>.
-                База SQLite, настройки, каталог лиг и загрузка часовых снимков GGG уже работают на
-                Rust.
-              </div>
-            </div>
-          )}
+          {visited.has("market") && <div hidden={activeSection !== "market"}>
+            <MarketView league={effectiveLeague} refreshNonce={refreshNonce} utc={settings?.use_utc ?? false}
+              period={marketPeriod} setPeriod={setMarketPeriod} active={activeSection === "market"} />
+          </div>}
+          {visited.has("craft") && <div hidden={activeSection !== "craft"}>
+            <Suspense fallback={<p role="status">Загрузка калькулятора…</p>}>
+              <CraftView league={effectiveLeague} refreshNonce={refreshNonce} active={activeSection === "craft"} />
+            </Suspense>
+          </div>}
         </main>
       </div>
     </div>
