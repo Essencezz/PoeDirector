@@ -204,8 +204,8 @@ pub fn list_leagues(conn: &Connection) -> Result<LeagueCatalog, CoreError> {
     for name in catalog
         .iter()
         .map(|entry| entry.name.as_str())
-        .chain(saved.iter().map(String::as_str))
         .chain(["Standard", "Hardcore"])
+        .chain(saved.iter().map(String::as_str).filter(|name| !is_private_history_league(name)))
     {
         if !name.is_empty() && seen.insert(name.to_string()) {
             leagues.push(name.to_string());
@@ -217,6 +217,12 @@ pub fn list_leagues(conn: &Connection) -> Result<LeagueCatalog, CoreError> {
         latest,
         catalog,
     })
+}
+
+fn is_private_history_league(name: &str) -> bool {
+    name.rsplit_once(" (PL")
+        .and_then(|(_, suffix)| suffix.strip_suffix(')'))
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|character| character.is_ascii_digit()))
 }
 
 #[cfg(test)]
@@ -283,6 +289,21 @@ mod tests {
             catalog.leagues,
             vec!["Dawn of the Hunt", "Standard", "Hardcore"]
         );
+    }
+
+    #[test]
+    fn archived_private_leagues_do_not_appear_in_the_picker() {
+        let conn = open_in_memory().unwrap();
+        for league in ["Private League (PL12345)", "Forbidden Rites", "Standard"] {
+            conn.execute(
+                "INSERT INTO stats (league, source, seen, category, item, unit, name, raw)
+                 VALUES (?1, 'GGG', 3600, 'test', 'divine', 'exalted', 'Divine', '{}')",
+                params![league],
+            ).unwrap();
+        }
+        let catalog = list_leagues(&conn).unwrap();
+        assert_eq!(catalog.leagues, vec!["Standard", "Hardcore", "Forbidden Rites"]);
+        assert_eq!(catalog.latest, "Standard");
     }
 }
 

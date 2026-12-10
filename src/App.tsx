@@ -259,12 +259,9 @@ export default function App() {
   };
 
   const current = SECTIONS.find((s) => s.id === activeSection) ?? SECTIONS[0];
-  const leagueOptions = Array.from(
-    new Set([
-      ...catalog.leagues,
-      ...(selectedLeague ? [selectedLeague] : []),
-    ])
-  );
+  const activeLeagues = new Set([...catalog.catalog.map(entry => entry.name), "Standard", "Hardcore"]);
+  const archivedLeagues = catalog.leagues.filter(name => !activeLeagues.has(name));
+  const hasSavedLeague = selectedLeague && !activeLeagues.has(selectedLeague) && !archivedLeagues.includes(selectedLeague);
 
   function navigationButton(section: NavItem) {
     const Icon = section.icon;
@@ -290,7 +287,13 @@ export default function App() {
           <span className="league-select">
             <select id="league-choice" value={selectedLeague} onChange={e => handleLeagueChange(e.target.value)}>
               <option value="">{catalog.latest} · авто</option>
-              {leagueOptions.map(name => <option key={name}>{name}</option>)}
+              <optgroup label="Активные лиги">
+                {[...activeLeagues].map(name => <option key={name}>{name}</option>)}
+              </optgroup>
+              {archivedLeagues.length > 0 && <optgroup label="История цен">
+                {archivedLeagues.map(name => <option key={name}>{name}</option>)}
+              </optgroup>}
+              {hasSavedLeague && <option value={selectedLeague}>{selectedLeague} · сохранённый выбор</option>}
             </select>
             {selectedLeague && <button type="button" aria-label="Выбирать лигу автоматически"
               onClick={() => handleLeagueChange("")}><X size={13} /></button>}
