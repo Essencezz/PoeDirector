@@ -7,6 +7,7 @@ use serde::Serialize;
 use crate::currency::{currency_icon, currency_name, DIVINE_ORB, EXALTED_ORB};
 use crate::error::CoreError;
 use crate::flips::{historical_rates, MarketRow};
+use crate::sources::latest_snapshot;
 use crate::storage::get_preference;
 
 #[derive(Serialize)]
@@ -21,14 +22,21 @@ pub struct MarketCurrency {
 pub struct MarketHistory {
     pub currencies: Vec<MarketCurrency>,
     pub favorites: Vec<String>,
+    pub archive_end: Option<i64>,
 }
 
 pub fn market_history(
     conn: &Connection,
     league: &str,
     hours: i64,
+    archived: bool,
 ) -> Result<MarketHistory, CoreError> {
-    let boundary = chrono::Utc::now().timestamp().div_euclid(3600) * 3600;
+    let archive_end = if archived {
+        latest_snapshot(conn, league)?.map(|hour| (hour.div_euclid(3600) + 1) * 3600)
+    } else {
+        None
+    };
+    let boundary = archive_end.unwrap_or_else(|| chrono::Utc::now().timestamp().div_euclid(3600) * 3600);
     let cutoff = boundary - (hours.clamp(1, 168) + 1) * 3600;
     let mut stmt = conn.prepare(
         "SELECT item, unit, seen, raw FROM stats
@@ -103,6 +111,7 @@ pub fn market_history(
     Ok(MarketHistory {
         currencies,
         favorites,
+        archive_end,
     })
 }
 
@@ -129,7 +138,7 @@ mod tests {
         }
         let favorite = serde_json::to_string(&[EXALTED_ORB]).unwrap();
         save_preference(&conn, "market_favorites", &favorite).unwrap();
-        let result = market_history(&conn, "Standard", 1).unwrap();
+        let result = market_history(&conn, "Standard", 1, false).unwrap();
         assert_eq!(result.favorites, [EXALTED_ORB]);
         let exalted = result
             .currencies
@@ -137,6 +146,23 @@ mod tests {
             .find(|row| row.id == EXALTED_ORB)
             .unwrap();
         assert_eq!(exalted.points, [(hour - 3600, 0.1)]);
+    }
+
+    #[test]
+    fn archived_history_ends_at_last_saved_hour() {
+        let conn = open_in_memory().unwrap();
+        let last_hour = 1_700_002_800;
+        let raw = serde_json::json!({"volume_traded": { (EXALTED_ORB): 20, (DIVINE_ORB): 2 }}).to_string();
+        for seen in [last_hour - 7 * 3600, last_hour - 3600, last_hour] {
+            conn.execute(
+                "INSERT INTO stats(league, source, seen, item, unit, raw) VALUES ('Forbidden Rites', 'GGG', ?1, ?2, ?3, ?4)",
+                params![seen, EXALTED_ORB, DIVINE_ORB, raw],
+            ).unwrap();
+        }
+        let result = market_history(&conn, "Forbidden Rites", 1, true).unwrap();
+        assert_eq!(result.archive_end, Some(last_hour + 3600));
+        let exalted = result.currencies.iter().find(|row| row.id == EXALTED_ORB).unwrap();
+        assert_eq!(exalted.points, [(last_hour - 3600, 0.1), (last_hour, 0.1)]);
     }
 }
 

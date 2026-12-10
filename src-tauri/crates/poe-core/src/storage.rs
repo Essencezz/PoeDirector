@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS cache (
 );
 CREATE TABLE IF NOT EXISTS cooldown (host TEXT PRIMARY KEY, until INTEGER);
 CREATE TABLE IF NOT EXISTS leagues (id TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS past_leagues (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS craft_ninja_builds (
   league TEXT NOT NULL, url TEXT NOT NULL, class TEXT NOT NULL, build TEXT NOT NULL,
   PRIMARY KEY (league, url)
@@ -163,6 +164,11 @@ pub fn replace_leagues(conn: &mut Connection, entries: &[(String, String)]) -> R
         return Ok(false);
     }
     let tx = conn.transaction()?;
+    for (_, name) in previous {
+        if !is_private_history_league(&name) {
+            tx.execute("INSERT OR IGNORE INTO past_leagues (name) VALUES (?1)", [&name])?;
+        }
+    }
     tx.execute("DELETE FROM leagues", [])?;
     {
         let mut stmt = tx.prepare("INSERT INTO leagues (id, name) VALUES (?1, ?2)")?;
@@ -193,6 +199,11 @@ pub fn list_leagues(conn: &Connection) -> Result<LeagueCatalog, CoreError> {
         let rows = stmt.query_map([], |row| row.get(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
+    let past: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT name FROM past_leagues ORDER BY rowid DESC")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
 
     let latest = catalog
         .first()
@@ -205,6 +216,7 @@ pub fn list_leagues(conn: &Connection) -> Result<LeagueCatalog, CoreError> {
         .iter()
         .map(|entry| entry.name.as_str())
         .chain(["Standard", "Hardcore"])
+        .chain(past.iter().map(String::as_str))
         .chain(saved.iter().map(String::as_str).filter(|name| !is_private_history_league(name)))
     {
         if !name.is_empty() && seen.insert(name.to_string()) {
@@ -289,6 +301,13 @@ mod tests {
             catalog.leagues,
             vec!["Dawn of the Hunt", "Standard", "Hardcore"]
         );
+        replace_leagues(
+            &mut conn,
+            &[("Standard".into(), "Standard".into())],
+        ).unwrap();
+        let catalog = list_leagues(&conn).unwrap();
+        assert_eq!(catalog.latest, "Standard");
+        assert_eq!(catalog.leagues, ["Standard", "Hardcore", "Dawn of the Hunt"]);
     }
 
     #[test]

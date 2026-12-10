@@ -2,6 +2,7 @@ import { TradeView } from "./TradeView";
 import { ChevronDown, Star } from "lucide-react";
 import { MarketChart } from "./MarketChart";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ninjaEconomyUrl } from "../lib/leagues";
 import { getMarketHistory, saveMarketFavorites, type MarketCurrency, type MarketHistory } from "../lib/tauri";
 
 const periods = [["7д", 168], ["3д", 72], ["1д", 24], ["6ч", 6], ["1ч", 1]] as const;
@@ -19,7 +20,10 @@ function change(row: MarketCurrency) {
   return row.points.length > 1 && first > 0 && last !== undefined ? last / first - 1 : null;
 }
 
-export function MarketView({ league, refreshNonce, utc, period, setPeriod, active }: { league: string; refreshNonce: number; utc: boolean; period: number; setPeriod: (hours: number) => void; active: boolean }) {
+export function MarketView({ league, archived, refreshNonce, utc, period, setPeriod, active }: {
+  league: string; archived: boolean; refreshNonce: number; utc: boolean;
+  period: number; setPeriod: (hours: number) => void; active: boolean;
+}) {
   const [tab, setTab] = useState("history");
   const [data, setData] = useState<MarketHistory | null>(null);
   const [query, setQuery] = useState("");
@@ -28,29 +32,30 @@ export function MarketView({ league, refreshNonce, utc, period, setPeriod, activ
   const [limit, setLimit] = useState(50);
   const [saving, setSaving] = useState(false);
   const [openCharts, setOpenCharts] = useState<Record<string, boolean>>({});
-  const loaded = useRef<{ league: string; period: number; refreshNonce: number } | null>(null);
+  const loaded = useRef<{ league: string; archived: boolean; period: number; refreshNonce: number } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!active) return;
     const previous = loaded.current;
-    if (previous?.league === league && previous.period === period && previous.refreshNonce === refreshNonce) return;
+    if (previous?.league === league && previous.archived === archived &&
+        previous.period === period && previous.refreshNonce === refreshNonce) return;
     let current = true;
-    if (previous?.league !== league || previous.period !== period) {
+    if (previous?.league !== league || previous.archived !== archived || previous.period !== period) {
       setData(null);
       setLimit(50);
     }
     setError("");
-    getMarketHistory(league, period).then(result => {
+    getMarketHistory(league, period, archived).then(result => {
       if (current) {
-        loaded.current = { league, period, refreshNonce };
+        loaded.current = { league, archived, period, refreshNonce };
         setData(result);
       }
     }).catch(reason => {
       if (current) setError(String(reason));
     });
     return () => { current = false; };
-  }, [active, league, period, refreshNonce]);
+  }, [active, league, archived, period, refreshNonce]);
 
   const favorites = useMemo(() => new Set(data?.favorites), [data?.favorites]);
   const rows = useMemo(() => {
@@ -83,10 +88,13 @@ export function MarketView({ league, refreshNonce, utc, period, setPeriod, activ
 
   return <div className="ported-screen">
     <div role="tablist" aria-label="Обзор рынка" className="ported-tabs">
-      <button role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>История валют</button>
-      <button role="tab" aria-selected={tab === "trade"} onClick={() => setTab("trade")}>Поиск на Trade</button>
+      <button role="tab" aria-selected={archived || tab === "history"} onClick={() => setTab("history")}>История валют</button>
+      {!archived && <button role="tab" aria-selected={tab === "trade"} onClick={() => setTab("trade")}>Поиск на Trade</button>}
     </div>
-    {tab === "trade" ? <TradeView key={league} league={league} /> : <>
+    {archived && <a className="ported-primary" href={ninjaEconomyUrl(league)} target="_blank" rel="noreferrer">
+      Открыть экономику лиги на poe.ninja
+    </a>}
+    {!archived && tab === "trade" ? <TradeView key={league} league={league} /> : <>
       <div>
         <p>Период изменения цены</p>
         <div className="ported-period">
@@ -94,7 +102,8 @@ export function MarketView({ league, refreshNonce, utc, period, setPeriod, activ
             onClick={() => setPeriod(hours)}>{label}</button>)}
         </div>
       </div>
-      <small>Показываем, как изменилась цена за выбранный период по данным GGG.</small>
+      <small>{archived ? "Период отсчитывается от последнего сохранённого часа GGG."
+        : "Показываем, как изменилась цена за выбранный период по данным GGG."}</small>
       {error && <p role="alert">{error}</p>}
       {!data && !error && <p role="status">Загрузка истории…</p>}
       {data && data.currencies.length === 0 && <p className="ported-info">Пока нет сохранённых данных для этой лиги за выбранный период.</p>}
@@ -133,7 +142,7 @@ export function MarketView({ league, refreshNonce, utc, period, setPeriod, activ
               <ChevronDown size={16} style={{ rotate: opened ? "180deg" : undefined }} />
             </button>
             </div>
-            {opened && <MarketChart row={row} hours={period} utc={utc} />}
+            {opened && <MarketChart row={row} hours={period} utc={utc} archiveEnd={data.archive_end} />}
           </div>;
         })}
         {limit < rows.length && <button onClick={() => setLimit(limit + 50)}>Показать ещё {Math.min(50, rows.length - limit)} · {limit} из {rows.length}</button>}

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import references from "../../ninja_reference_builds.json";
 import { isTauriRuntime } from "./tauri";
+import { leagueSlug } from "./leagues";
 
 export const ninjaClasses = {
   Warrior: ["Воин", "Titan", "Warbringer", "Smith of Kitava"],
@@ -63,13 +64,6 @@ export async function refreshReferenceCatalog() {
       return true;
     } catch { return false; }
   }
-}
-
-export function leagueSlug(league: string) {
-  const words = league.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/);
-  return words.filter(word => !["hardcore", "hc", "ssf"].includes(word)).join("") +
-    (words.some(word => word === "hardcore" || word === "hc") ? "hc" : "") +
-    (words.includes("ssf") ? "ssf" : "");
 }
 
 export function buildSearch(league: string, chosen: NinjaClass, dps: number, ehp: number, ascendancy?: NinjaAscendancy) {

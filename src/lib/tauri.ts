@@ -239,12 +239,13 @@ export interface MarketCurrency {
 export interface MarketHistory {
   currencies: MarketCurrency[];
   favorites: string[];
+  archive_end: number | null;
 }
 
-export function getMarketHistory(league: string, hours: number): Promise<MarketHistory> {
+export function getMarketHistory(league: string, hours: number, archived = false): Promise<MarketHistory> {
   return isTauriRuntime()
-    ? invoke("get_market_history", { league, hours })
-    : Promise.resolve({ currencies: [], favorites: [] });
+    ? invoke("get_market_history", { league, hours, archived })
+    : Promise.resolve({ currencies: [], favorites: [], archive_end: null });
 }
 
 export function saveMarketFavorites(favorites: string[]): Promise<void> {

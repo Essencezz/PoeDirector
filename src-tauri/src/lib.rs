@@ -150,11 +150,12 @@ async fn get_market_history(
     state: State<'_, AppState>,
     league: String,
     hours: i64,
+    archived: bool,
 ) -> Result<poe_core::market::MarketHistory, String> {
     let db_path = state.db_path.clone();
     background(move || {
         let conn = open_db(&db_path).map_err(|e| e.to_string())?;
-        poe_core::market::market_history(&conn, &league, hours).map_err(|e| e.to_string())
+        poe_core::market::market_history(&conn, &league, hours, archived).map_err(|e| e.to_string())
     })
     .await
 }

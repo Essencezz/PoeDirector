@@ -9,6 +9,7 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://poe.ninja/poe2/builds/*" },
+        { "url": "https://poe.ninja/ru/poe2/economy/*" },
         { "url": "https://ru.pathofexile.com/trade2" },
         { "url": "https://ru.pathofexile.com/trade2/*" },
         { "url": "https://beta.craftofexile.com/*" }

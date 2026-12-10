@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { ArrowLeftRight, BarChart3, Hammer, ChevronsLeft, ChevronsRight, RefreshCw, Settings, X } from "lucide-react";
 import { FlipView } from "./components/FlipView";
 import { SettingsView } from "./components/SettingsView";
+import { isSoloLeague, pastSoloLeagues, pastTradeLeagues } from "./lib/leagues";
 import {
   getLeagues,
   getMarketStatus,
@@ -102,7 +103,18 @@ export default function App() {
     });
   }, []);
 
-  const effectiveLeague = selectedLeague || catalog.latest || "Standard";
+  const isCraft = activeSection === "craft";
+  const permanentLeagues = isCraft ? ["Standard"] : ["Standard", "Hardcore"];
+  const seasonalLeagues = catalog.catalog.map(entry => entry.name).filter(name =>
+    name !== "Standard" && name !== "Hardcore" && (isCraft || !isSoloLeague(name)));
+  const activeLeagues = new Set([...seasonalLeagues, ...permanentLeagues]);
+  const archivedLeagues = [...new Set([...pastTradeLeagues, ...(isCraft ? pastSoloLeagues : []), ...catalog.leagues])]
+    .filter(name => !activeLeagues.has(name) && name !== "Hardcore" && (isCraft || !isSoloLeague(name)));
+  const visibleLeague = activeLeagues.has(selectedLeague) || archivedLeagues.includes(selectedLeague) ? selectedLeague : "";
+  const automaticLeague = seasonalLeagues.find(name => !isSoloLeague(name)) ?? "Standard";
+  const effectiveLeague = visibleLeague || automaticLeague;
+  const archived = archivedLeagues.includes(effectiveLeague);
+  const hasLiveEconomy = !archived && !isSoloLeague(effectiveLeague);
   const activeTheme = normalizeTheme(settings?.theme);
 
   useEffect(() => {
@@ -191,12 +203,12 @@ export default function App() {
   }, [ready]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || isSoloLeague(effectiveLeague)) return;
     void loadStatus(effectiveLeague);
   }, [effectiveLeague, ready, settings?.use_utc, loadStatus]);
 
   useEffect(() => {
-    if (!settings?.auto_update || refreshingGgg) return;
+    if (!settings?.auto_update || refreshingGgg || !hasLiveEconomy) return;
     let active = true;
     const hours = activeSection === "market" ? marketPeriod + 1 : activeSection === "flip" ? 5 : 3;
     async function poll() {
@@ -216,7 +228,7 @@ export default function App() {
     void poll();
     const timer = window.setInterval(() => void poll(), 15_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [settings?.auto_update, refreshingGgg, activeSection, marketPeriod, effectiveLeague, loadStatus]);
+  }, [settings?.auto_update, refreshingGgg, activeSection, marketPeriod, effectiveLeague, hasLiveEconomy, loadStatus]);
 
   const handleSelectSection = (id: SectionId) => {
     if (id === activeSection || !settings) return;
@@ -243,6 +255,7 @@ export default function App() {
   };
 
   const handleRefreshGgg = async () => {
+    if (!hasLiveEconomy) return;
     setRefreshingGgg(true);
     setFeedback(null);
     setErrorText(null);
@@ -259,9 +272,6 @@ export default function App() {
   };
 
   const current = SECTIONS.find((s) => s.id === activeSection) ?? SECTIONS[0];
-  const activeLeagues = new Set([...catalog.catalog.map(entry => entry.name), "Standard", "Hardcore"]);
-  const archivedLeagues = catalog.leagues.filter(name => !activeLeagues.has(name));
-  const hasSavedLeague = selectedLeague && !activeLeagues.has(selectedLeague) && !archivedLeagues.includes(selectedLeague);
 
   function navigationButton(section: NavItem) {
     const Icon = section.icon;
@@ -285,25 +295,28 @@ export default function App() {
         <div className="league-panel">
           <label htmlFor="league-choice">Лига</label>
           <span className="league-select">
-            <select id="league-choice" value={selectedLeague} onChange={e => handleLeagueChange(e.target.value)}>
-              <option value="">{catalog.latest} · авто</option>
-              <optgroup label="Активные лиги">
-                {[...activeLeagues].map(name => <option key={name}>{name}</option>)}
+            <select id="league-choice" value={visibleLeague} onChange={e => handleLeagueChange(e.target.value)}>
+              <option value="">{automaticLeague} · авто</option>
+              {seasonalLeagues.length > 0 && <optgroup label="Текущие сезоны">
+                {seasonalLeagues.map(name => <option key={name}>{name}</option>)}
+              </optgroup>}
+              <optgroup label="Постоянные лиги">
+                {permanentLeagues.map(name => <option key={name}>{name}</option>)}
               </optgroup>
-              {archivedLeagues.length > 0 && <optgroup label="История цен">
+              {archivedLeagues.length > 0 && <optgroup label="Предыдущие сезоны">
                 {archivedLeagues.map(name => <option key={name}>{name}</option>)}
               </optgroup>}
-              {hasSavedLeague && <option value={selectedLeague}>{selectedLeague} · сохранённый выбор</option>}
             </select>
-            {selectedLeague && <button type="button" aria-label="Выбирать лигу автоматически"
+            {visibleLeague && <button type="button" aria-label="Выбирать лигу автоматически"
               onClick={() => handleLeagueChange("")}><X size={13} /></button>}
           </span>
         </div>
         <div className="market-freshness">
-          <div className="market-freshness-status">{marketStatus?.freshness_label ?? "Загрузка статуса..."}</div>
-          <button disabled={refreshingGgg} onClick={handleRefreshGgg}>
+          <div className="market-freshness-status">{archived ? "Архив лиги" : hasLiveEconomy
+            ? (marketStatus?.league === effectiveLeague ? marketStatus.freshness_label : "Загрузка статуса…") : "Лига без торговли"}</div>
+          {hasLiveEconomy && <button disabled={refreshingGgg} onClick={handleRefreshGgg}>
             <RefreshCw size={16}/>{refreshingGgg ? "Обновление..." : "Обновить"}
-          </button>
+          </button>}
           {feedback && <div className="market-freshness-feedback">{feedback}</div>}
         </div>
         <nav className="section-navigation">{SECTIONS.filter(s => s.id !== "settings").map(navigationButton)}</nav>
@@ -315,8 +328,10 @@ export default function App() {
           <AppUpdates settingsOpen={activeSection === "settings"} />
           {errorText && <div role="alert">{errorText}</div>}
           {visited.has("flip") && <div hidden={activeSection !== "flip"}>
-            <FlipView key={effectiveLeague} league={effectiveLeague} refreshNonce={refreshNonce}
-              utc={settings?.use_utc ?? false} active={activeSection === "flip"} />
+            {archived ? <p className="ported-info">Лига завершилась. Сохранённые цены доступны в <button
+              onClick={() => handleSelectSection("market")}>обзоре рынка</button>.</p>
+              : <FlipView key={effectiveLeague} league={effectiveLeague} refreshNonce={refreshNonce}
+                utc={settings?.use_utc ?? false} active={activeSection === "flip"} />}
           </div>}
           {visited.has("settings") && settings && <div hidden={activeSection !== "settings"}>
             <SettingsView settings={settings} league={effectiveLeague} marketStatus={marketStatus}
@@ -325,7 +340,7 @@ export default function App() {
               onCheckNow={() => void handleRefreshGgg()} />
           </div>}
           {visited.has("market") && <div hidden={activeSection !== "market"}>
-            <MarketView league={effectiveLeague} refreshNonce={refreshNonce} utc={settings?.use_utc ?? false}
+            <MarketView league={effectiveLeague} archived={archived} refreshNonce={refreshNonce} utc={settings?.use_utc ?? false}
               period={marketPeriod} setPeriod={setMarketPeriod} active={activeSection === "market"} />
           </div>}
           {visited.has("craft") && <div hidden={activeSection !== "craft"}>

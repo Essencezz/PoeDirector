@@ -3,7 +3,9 @@ import type { MarketCurrency } from "../lib/tauri";
 const divine = "Metadata/Items/Currency/CurrencyModValues";
 const priceFormat = new Intl.NumberFormat("ru-RU", { maximumSignificantDigits: 6 });
 
-export function MarketChart({ row, hours, utc }: { row: MarketCurrency; hours: number; utc: boolean }) {
+export function MarketChart({ row, hours, utc, archiveEnd }: {
+  row: MarketCurrency; hours: number; utc: boolean; archiveEnd?: number | null;
+}) {
   const points = row.points;
   if (!points.length) return <small>{row.name} · пока нет почасовых данных GGG</small>;
   const [firstHour, firstPrice] = points[0];
@@ -13,7 +15,7 @@ export function MarketChart({ row, hours, utc }: { row: MarketCurrency; hours: n
   const padding = (high - low) * 0.15 || high * 0.01 || 1;
   const lower = Math.max(0, low - padding);
   const upper = high + padding;
-  const boundary = Math.floor(Date.now() / 3600000) * 3600;
+  const boundary = archiveEnd ?? Math.floor(Date.now() / 3600000) * 3600;
   const cutoff = Math.min(firstHour, boundary - (hours + 1) * 3600);
   const x = (hour: number) => 95 + 680 * (hour - cutoff) / (boundary - cutoff);
   const y = (price: number) => 185 - 165 * (price - lower) / (upper - lower);
@@ -27,7 +29,7 @@ export function MarketChart({ row, hours, utc }: { row: MarketCurrency; hours: n
     : { hour: "2-digit", minute: "2-digit", timeZone: utc ? "UTC" : undefined });
 
   const date = new Intl.DateTimeFormat("ru-RU", {
-    day: "2-digit", month: "2-digit", year: hours > 4 ? "numeric" : undefined,
+    day: "2-digit", month: "2-digit", year: archiveEnd || hours > 4 ? "numeric" : undefined,
     timeZone: utc ? "UTC" : undefined,
   });
   const firstDate = date.format(firstHour * 1000);
