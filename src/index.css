@@ -97,7 +97,18 @@
 .trade-result a { text-decoration: underline; }
 .trade-result code { overflow-wrap: anywhere; }
 .ninja-builds { margin-top: 1rem; min-width: 0; }
-.ninja-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: .5rem; }
+.ninja-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .5rem; }
+.ninja-ascendancy-picker { display: grid; gap: .5rem; padding: .8rem 0; border-top: 1px solid var(--scanner-border); }
+.ninja-ascendancies { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ported-screen :is(.ninja-classes, .ninja-ascendancies) button {
+  display: inline-flex; align-items: center; gap: .5rem; text-align: left;
+  background: var(--theme-control, #252932); color: var(--scanner-ink);
+}
+.ninja-builds :is(.ninja-classes, .ninja-ascendancies) button svg { flex: 0 0 auto; color: var(--scanner-accent); }
+.ported-screen :is(.ninja-classes, .ninja-ascendancies) button[aria-pressed="true"] {
+  background: var(--theme-tint, #1e2f46); border-color: var(--scanner-accent);
+}
+.ninja-search { display: grid; gap: .3rem; }
 .ninja-table { overflow-x: auto; }
 .ninja-table table { width: 100%; border-collapse: collapse; }
 .ninja-table :is(th, td) { padding: .5rem; text-align: left; border-bottom: 1px solid var(--scanner-border); }

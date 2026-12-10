@@ -13,9 +13,12 @@ export const ninjaClasses = {
   Druid: ["Друид", "Oracle", "Shaman"],
   Duelist: ["Дуэлянт", "Knight", "Master-at-Arms"],
   Shadow: ["Тень", "Assassin", "Infiltrator"],
-};
+} as const;
 
 export type NinjaClass = keyof typeof ninjaClasses;
+export type NinjaAscendancy = typeof ninjaClasses[NinjaClass] extends infer Class
+  ? Class extends readonly [string, ...infer Ascendancies] ? Ascendancies[number] : never
+  : never;
 export interface NinjaBuild {
   url: string;
   name: string;
@@ -35,8 +38,9 @@ export function leagueSlug(league: string) {
     (words.includes("ssf") ? "ssf" : "");
 }
 
-export function buildSearch(league: string, chosen: NinjaClass, dps: number, ehp: number) {
-  const params = new URLSearchParams({ class: [chosen, ...ninjaClasses[chosen].slice(1)].join(","), "min-level": "95" });
+export function buildSearch(league: string, chosen: NinjaClass, dps: number, ehp: number, ascendancy?: NinjaAscendancy) {
+  const classes = ascendancy ?? [chosen, ...ninjaClasses[chosen].slice(1)].join(",");
+  const params = new URLSearchParams({ class: classes, "min-level": "95" });
   if (dps) params.set("min-dps", String(dps));
   if (ehp) params.set("min-ehp", String(ehp));
   return `https://poe.ninja/poe2/builds/${leagueSlug(league)}?${params}`;
