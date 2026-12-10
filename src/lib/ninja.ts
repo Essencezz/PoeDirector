@@ -29,7 +29,7 @@ export interface NinjaBuild {
   ehp: number | null;
   equipment: Record<string, string>;
 }
-interface Reference { reviewed_on: string; builds: { profile: string; export: string; dps?: number; ehp?: number }[] }
+interface Reference { builds: { profile: string; export: string; dps?: number; ehp?: number }[] }
 
 export function leagueSlug(league: string) {
   const words = league.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/);
@@ -129,7 +129,7 @@ export async function getNinjaBuilds(league: string, chosen: NinjaClass) {
     Promise.all((reference?.builds ?? []).map(entry => parseBuild(entry.profile, entry.export, league, chosen, entry.dps, entry.ehp))),
     isTauriRuntime() ? invoke<NinjaBuild[]>("list_craft_builds", { league, class: chosen }) : Promise.resolve([]),
   ]);
-  return { preset, local, reviewed: reference?.reviewed_on };
+  return { preset, local };
 }
 
 export function saveNinjaBuild(league: string, build: NinjaBuild) {

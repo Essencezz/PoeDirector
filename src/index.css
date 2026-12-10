@@ -108,7 +108,13 @@
 .ported-screen :is(.ninja-classes, .ninja-ascendancies) button[aria-pressed="true"] {
   background: var(--theme-tint, #1e2f46); border-color: var(--scanner-accent);
 }
-.ninja-search { display: grid; gap: .3rem; }
+.ninja-search {
+  display: inline-flex; align-items: center; gap: .65rem; min-height: 2.75rem;
+  padding: .5rem .85rem; border-radius: .5rem; font-weight: 700; text-decoration: none;
+}
+.ninja-search svg { flex: 0 0 auto; }
+.ninja-search:hover { filter: brightness(1.1); }
+.ninja-search:focus-visible { outline: 2px solid var(--scanner-accent); outline-offset: 3px; }
 .ninja-table { overflow-x: auto; }
 .ninja-table table { width: 100%; border-collapse: collapse; }
 .ninja-table :is(th, td) { padding: .5rem; text-align: left; border-bottom: 1px solid var(--scanner-border); }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Anvil, Bomb, BowArrow, Crown, Crosshair, Droplet, Eye, EyeOff, Feather, Flame, Focus, Footprints,
+  Anvil, Bomb, BowArrow, Crown, Crosshair, Droplet, ExternalLink, Eye, EyeOff, Feather, Flame, Focus, Footprints,
   Gem, Ghost, Hammer, Hand, Layers, Leaf, Moon, Mountain, Orbit, PawPrint, Shield, ShieldCheck,
   Skull, Sparkles, Sword, Swords, Target, Timer, Trees, Users, Waypoints, Wind, Zap, type LucideIcon,
 } from "lucide-react";
@@ -75,7 +75,6 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
-  const [overrides, setOverrides] = useState<{ dps?: number; ehp?: number }>({});
 
   useEffect(() => {
     let active = true;
@@ -90,15 +89,12 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
     return [...builds.values()].filter(build => (!ascendancy || build.ascendancy === ascendancy) && build.dps && build.ehp)
       .sort((a, b) => score(b) - score(a) || b.level - a.level || a.name.localeCompare(b.name));
   }, [data, ascendancy]);
-  const top = ranked.slice(0, 5);
-  const suggestion = (metric: "dps" | "ehp") => top.length ? Math.floor(Math.min(...top.map(build => build[metric]!))) : 0;
   const average = (metric: "dps" | "ehp") => ranked.length
     ? Math.ceil(ranked.reduce((sum, build) => sum + build[metric]!, 0) / ranked.length) : 0;
-  const minDps = overrides.dps ?? suggestion("dps");
-  const minEhp = overrides.ehp ?? suggestion("ehp");
+  const averageDps = average("dps");
+  const averageEhp = average("ehp");
   const missing = data?.local.filter(build => (!ascendancy || build.ascendancy === ascendancy) && (!build.dps || !build.ehp)).length ?? 0;
-  const shown = useMemo(() => ranked.filter(build => build.dps! >= minDps && build.ehp! >= minEhp), [ranked, minDps, minEhp]);
-  useEffect(() => { onBuilds(shown); }, [onBuilds, shown]);
+  useEffect(() => { onBuilds(ranked); }, [onBuilds, ranked]);
 
   async function submit(fields: FormData) {
     setBusy(true);
@@ -120,13 +116,11 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
   }
 
   return <>
-    <small>{ninjaClasses[chosen][0]}{ascendancy && ` · ${ascendancy}`} · {league} · уровень 95+</small>
-    {data?.reviewed && <small>Готовая подборка проверена {data.reviewed.split("-").reverse().join(".")}.</small>}
-    <div className="ninja-search">
-      <a href={buildSearch(league, chosen, average("dps"), average("ehp"), ascendancy)} target="_blank" rel="noreferrer">Открыть персонажей на poe.ninja</a>
-      {ranked.length > 0 && <small>Пороги в ссылке по средним из подборки · билдов {ranked.length} ·
-        DPS ≥ {average("dps").toLocaleString("ru-RU")} · эффективное здоровье ≥ {average("ehp").toLocaleString("ru-RU")}.</small>}
-    </div>
+    <a className="ported-primary ninja-search" href={buildSearch(league, chosen, averageDps, averageEhp, ascendancy)}
+      target="_blank" rel="noreferrer"
+      title={ranked.length ? `Билдов в выборке ${ranked.length} · DPS ≥ ${averageDps.toLocaleString("ru-RU")} · EHP ≥ ${averageEhp.toLocaleString("ru-RU")}` : undefined}>
+      <span>Открыть персонажей на poe.ninja</span><ExternalLink size={17} aria-hidden="true" />
+    </a>
     <details>
       <summary>Добавить билд в подборку</summary>
       <p>Скопируй ссылку и код PoB из профиля персонажа 95+. Если в коде нет DPS или EHP, укажи их с профиля.</p>
@@ -141,29 +135,17 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
     </details>
     {error && <p role="alert">{error}</p>}
     {feedback && <p role="status">{feedback}</p>}
-    <details>
-      <summary>Фильтры урона и выживаемости</summary>
-      {top.length > 0 && <small>Рекомендация по лучшим билдам в подборке · {top.length} в выборке.</small>}
-      {Object.keys(overrides).length > 0 && <button onClick={() => setOverrides({})}>Вернуть рекомендованные пороги</button>}
-      <label>Минимальный DPS<input type="number" min="0" value={minDps} onChange={event =>
-        setOverrides(current => ({ ...current, dps: Math.max(0, Number(event.target.value)) }))} /></label>
-      <label>Минимальное эффективное здоровье<input type="number" min="0" value={minEhp} onChange={event =>
-        setOverrides(current => ({ ...current, ehp: Math.max(0, Number(event.target.value)) }))} /></label>
-    </details>
-    {shown.length > 0 && shown.length < ranked.length && <small>По порогам DPS и эффективного здоровья показано {shown.length} из {ranked.length}.</small>}
-    {shown.length > 0 ? <div className="ninja-table">
+    {ranked.length > 0 ? <div className="ninja-table">
       <table>
         <thead><tr>{["Персонаж", "Подкласс", "Уровень", "DPS", "Эффективное здоровье", "Источник", "Профиль"]
           .map(title => <th key={title}>{title}</th>)}</tr></thead>
-        <tbody>{shown.map(build => <tr key={build.url}>
+        <tbody>{ranked.map(build => <tr key={build.url}>
           <td>{build.name}</td><td>{build.ascendancy}</td><td>{build.level}</td>
           <td>{build.dps?.toLocaleString("ru-RU")}</td><td>{build.ehp?.toLocaleString("ru-RU")}</td>
           <td>{data?.local.some(entry => entry.url === build.url) ? "Добавлен вручную" : "Готовая подборка"}</td>
           <td><a href={build.url} target="_blank" rel="noreferrer">Открыть</a></td>
         </tr>)}</tbody>
       </table>
-    </div> : data && <p className="ported-info">{ranked.length
-      ? "Ни один билд не проходит заданные пороги DPS и эффективного здоровья."
-      : "Для этого выбора пока нет эталонных билдов с обеими метриками."}</p>}
+    </div> : data && <p className="ported-info">Для этого выбора пока нет эталонных билдов с обеими метриками.</p>}
   </>;
 }
