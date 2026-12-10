@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,6 +14,8 @@ use crate::storage::{list_leagues, open_db, replace_leagues, LeagueCatalog};
 
 pub const GGG_URL: &str = "https://web.poecdn.com/api/currency-exchange/poe2";
 pub const NINJA_URL: &str = "https://poe.ninja/poe2/api/economy";
+const GGG_TRADE_LEAGUES_URL: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
+const LEAGUE_CACHE_SECONDS: i64 = 900;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StatRow {
@@ -353,24 +356,67 @@ pub async fn fetch_ninja_leagues(
     use_utc: bool,
 ) -> Result<Vec<(String, String)>, CoreError> {
     let url = format!("{NINJA_URL}/leagues");
-    let (data, _) = fetch_json(db_path, client, &url, contact, 900, use_utc).await?;
+    let (data, _) = fetch_json(db_path, client, &url, contact, LEAGUE_CACHE_SECONDS, use_utc).await?;
+    parse_league_entries(&data, "name", "poe.ninja")
+}
+
+fn parse_league_entries(
+    data: &Value,
+    name_field: &str,
+    source: &str,
+) -> Result<Vec<(String, String)>, CoreError> {
     let arr = data
         .as_array()
-        .ok_or_else(|| CoreError::Message("Неожиданный формат списка лиг poe.ninja.".to_string()))?;
+        .filter(|entries| !entries.is_empty())
+        .ok_or_else(|| CoreError::Message(format!("{source}: отсутствует список лиг.")))?;
 
     let mut result = Vec::with_capacity(arr.len());
     for row in arr {
         let id = row
             .get("id")
             .and_then(Value::as_str)
-            .ok_or_else(|| CoreError::Message("В записи лиги poe.ninja отсутствует id.".to_string()))?;
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| CoreError::Message(format!("{source}: в записи лиги отсутствует id.")))?;
         let name = row
-            .get("name")
+            .get(name_field)
             .and_then(Value::as_str)
-            .ok_or_else(|| CoreError::Message("В записи лиги poe.ninja отсутствует name.".to_string()))?;
+            .filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| CoreError::Message(format!("{source}: в записи лиги отсутствует название.")))?;
         result.push((id.to_string(), name.to_string()));
     }
     Ok(result)
+}
+
+fn merge_league_entries(
+    trade: Vec<(String, String)>,
+    ninja: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let mut ids = HashSet::new();
+    let mut names = HashSet::new();
+    let mut entries: Vec<_> = trade
+        .into_iter()
+        .chain(ninja)
+        .filter(|(id, name)| {
+            let id = id.to_lowercase();
+            let name = name.to_lowercase();
+            if ids.contains(&id) || names.contains(&name) {
+                return false;
+            }
+            ids.insert(id);
+            names.insert(name);
+            true
+        })
+        .collect();
+    entries.sort_by_key(|(id, _)| {
+        let id = id.to_ascii_lowercase();
+        match id.as_str() {
+            "standard" => 2,
+            "hardcore" => 3,
+            _ if id.starts_with("hc ") || id.starts_with("hardcore ") || id.starts_with("ssf ") => 1,
+            _ => 0,
+        }
+    });
+    entries
 }
 
 pub async fn refresh_league_catalog(
@@ -378,7 +424,17 @@ pub async fn refresh_league_catalog(
     client: &Client,
     use_utc: bool,
 ) -> Result<LeagueCatalog, CoreError> {
-    let entries = fetch_ninja_leagues(db_path, client, "", use_utc).await?;
+    let (trade, ninja) = tokio::join!(
+        fetch_json(db_path, client, GGG_TRADE_LEAGUES_URL, "", LEAGUE_CACHE_SECONDS, use_utc),
+        fetch_ninja_leagues(db_path, client, "", use_utc)
+    );
+    let trade = trade.and_then(|(data, _)| parse_league_entries(&data["result"], "text", "GGG"));
+    let entries = match (trade, ninja) {
+        (Ok(trade), Ok(ninja)) => merge_league_entries(trade, ninja),
+        (Ok(trade), Err(_)) => merge_league_entries(trade, Vec::new()),
+        (Err(_), Ok(ninja)) => merge_league_entries(Vec::new(), ninja),
+        (Err(trade), Err(ninja)) => return Err(CoreError::Message(format!("{trade} {ninja}"))),
+    };
     let mut conn = open_db(db_path)?;
     let _ = replace_leagues(&mut conn, &entries)?;
     list_leagues(&conn)
@@ -547,6 +603,33 @@ mod tests {
     use super::*;
     use crate::storage::open_in_memory;
     use serde_json::json;
+
+    #[test]
+    fn new_trade_league_becomes_default_while_ninja_still_lists_permanent_leagues() {
+        let trade = json!([
+            {"id": "Standard", "text": "Standard"},
+            {"id": "Hardcore", "text": "Hardcore"},
+            {"id": "HC New League", "text": "HC New League"},
+            {"id": "New League", "text": "New League"}
+        ]);
+        let ninja = json!([
+            {"id": "Standard", "name": "Standard"},
+            {"id": "Hardcore", "name": "Hardcore"},
+            {"id": "SSF New League", "name": "SSF New League"}
+        ]);
+        let merged = merge_league_entries(
+            parse_league_entries(&trade, "text", "GGG").unwrap(),
+            parse_league_entries(&ninja, "name", "poe.ninja").unwrap(),
+        );
+        let mut conn = open_in_memory().unwrap();
+        replace_leagues(&mut conn, &merged).unwrap();
+        let catalog = list_leagues(&conn).unwrap();
+        assert_eq!(catalog.latest, "New League");
+        assert_eq!(
+            catalog.leagues,
+            vec!["New League", "HC New League", "SSF New League", "Standard", "Hardcore"]
+        );
+    }
 
     #[test]
     fn formats_utc_stamp() {

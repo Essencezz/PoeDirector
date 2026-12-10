@@ -21,6 +21,7 @@ import {
 const CraftView = lazy(() => import("./components/CraftView").then(module => ({ default: module.CraftView })));
 
 const poedirectorIcon = new URL("./assets/poedirector-icon.png", import.meta.url).href;
+const LEAGUE_REFRESH_MS = 15 * 60 * 1000;
 
 type SectionId = "flip" | "market" | "craft" | "settings";
 
@@ -127,15 +128,6 @@ export default function App() {
         if (loadedSettings.last_tab !== initialTab) {
           persistSettings({ ...loadedSettings, last_tab: initialTab });
         }
-
-        // Sync league catalog from poe.ninja in background
-        refreshLeagues()
-          .then((fresh) => {
-            if (!cancelled) setCatalog(fresh);
-          })
-          .catch(() => {
-            // Keep cached/fallback leagues silently
-          });
       } catch (err: unknown) {
         if (!cancelled) {
           setErrorText(err instanceof Error ? err.message : String(err));
@@ -159,6 +151,24 @@ export default function App() {
   }, []);
 
   const ready = settings !== null;
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    let timer: number | undefined;
+    async function syncLeagues() {
+      try {
+        const fresh = await refreshLeagues();
+        if (active) setCatalog(fresh);
+      } catch {
+        // Keep the last known list and retry independently of price updates.
+      } finally {
+        if (active) timer = window.setTimeout(syncLeagues, LEAGUE_REFRESH_MS);
+      }
+    }
+    void syncLeagues();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [ready]);
+
   useEffect(() => {
     if (!ready) return;
     void loadStatus(effectiveLeague);
