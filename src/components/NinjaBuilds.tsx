@@ -25,7 +25,9 @@ const ascendancyIcons: Record<NinjaAscendancy, LucideIcon> = {
   Assassin: EyeOff, Infiltrator: Bomb,
 };
 
-export function NinjaBuilds({ league, onBuilds, needed }: { league: string; onBuilds: (builds: NinjaBuild[]) => void; needed: boolean }) {
+export function NinjaBuilds({ league, referenceRevision, onBuilds, needed }: {
+  league: string; referenceRevision: number; onBuilds: (builds: NinjaBuild[]) => void; needed: boolean;
+}) {
   const [chosen, setChosen] = useState<NinjaClass>("Warrior");
   const [ascendancy, setAscendancy] = useState<NinjaAscendancy>();
   const [opened, setOpened] = useState(false);
@@ -63,13 +65,14 @@ export function NinjaBuilds({ league, onBuilds, needed }: { league: string; onBu
         </div>
       </div>
       {(needed || opened || visited) && <NinjaClassView key={`${league}:${chosen}:${ascendancy ?? ""}`}
-        league={league} chosen={chosen} ascendancy={ascendancy} onBuilds={onBuilds} />}
+        league={league} chosen={chosen} ascendancy={ascendancy} referenceRevision={referenceRevision} onBuilds={onBuilds} />}
     </div>
   </details>;
 }
 
-function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
-  league: string; chosen: NinjaClass; ascendancy?: NinjaAscendancy; onBuilds: (builds: NinjaBuild[]) => void;
+function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuilds }: {
+  league: string; chosen: NinjaClass; ascendancy?: NinjaAscendancy; referenceRevision: number;
+  onBuilds: (builds: NinjaBuild[]) => void;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof getNinjaBuilds>> | null>(null);
   const [error, setError] = useState("");
@@ -78,16 +81,14 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
 
   useEffect(() => {
     let active = true;
-    getNinjaBuilds(league, chosen).then(result => { if (active) setData(result); })
+    getNinjaBuilds(league, chosen, ascendancy).then(result => { if (active) setData(result); })
       .catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; };
-  }, [league, chosen]);
+  }, [league, chosen, ascendancy, referenceRevision]);
 
   const ranked = useMemo(() => {
     const builds = new Map([...(data?.preset ?? []), ...(data?.local ?? [])].map(build => [build.url, build]));
-    const score = (build: NinjaBuild) => (build.dps ?? 0) * (build.ehp ?? 0);
-    return [...builds.values()].filter(build => (!ascendancy || build.ascendancy === ascendancy) && build.dps && build.ehp)
-      .sort((a, b) => score(b) - score(a) || b.level - a.level || a.name.localeCompare(b.name));
+    return [...builds.values()].filter(build => (!ascendancy || build.ascendancy === ascendancy) && build.dps && build.ehp);
   }, [data, ascendancy]);
   const average = (metric: "dps" | "ehp") => ranked.length
     ? Math.ceil(ranked.reduce((sum, build) => sum + build[metric]!, 0) / ranked.length) : 0;
@@ -106,7 +107,7 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
         Number(fields.get("dps")), Number(fields.get("ehp")));
       if (ascendancy && build.ascendancy !== ascendancy) throw new Error("Восхождение в экспорте отличается от выбранного.");
       await saveNinjaBuild(league, build);
-      setData(await getNinjaBuilds(league, chosen));
+      setData(await getNinjaBuilds(league, chosen, ascendancy));
       setFeedback(`Билд ${build.name} сохранён на этом компьютере.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -135,6 +136,7 @@ function NinjaClassView({ league, chosen, ascendancy, onBuilds }: {
     </details>
     {error && <p role="alert">{error}</p>}
     {feedback && <p role="status">{feedback}</p>}
+    {data?.mainSkill && <small>Популярное умение в выборке · {data.mainSkill}</small>}
     {ranked.length > 0 ? <div className="ninja-table">
       <table>
         <thead><tr>{["Персонаж", "Подкласс", "Уровень", "DPS", "Эффективное здоровье", "Источник", "Профиль"]

@@ -29,7 +29,41 @@ export interface NinjaBuild {
   ehp: number | null;
   equipment: Record<string, string>;
 }
-interface Reference { builds: { profile: string; export: string; dps?: number; ehp?: number }[] }
+interface ReferenceEntry { profile: string; export: string; dps?: number; ehp?: number; main_skill?: string }
+interface Reference { reviewed_on?: string; builds: ReferenceEntry[] }
+type ReferenceCatalog = Record<string, Partial<Record<NinjaClass, Reference>>>;
+type Candidate = NinjaBuild & { mainSkill?: string };
+
+const bundledCatalog: ReferenceCatalog = references;
+const catalogUrl = "https://raw.githubusercontent.com/Essencezz/PoeDirector/main/ninja_reference_builds.json";
+const catalogCache = "poedirector-reference-builds-v1";
+let downloadedCatalog: ReferenceCatalog | undefined;
+
+async function readCatalog(response: Response) {
+  const raw = await response.text();
+  if (raw.length > 12_000_000) throw new Error("Каталог билдов слишком большой.");
+  const catalog: unknown = JSON.parse(raw);
+  if (!catalog || typeof catalog !== "object" || Array.isArray(catalog)) throw new Error("Некорректный каталог билдов.");
+  return catalog as ReferenceCatalog;
+}
+
+export async function refreshReferenceCatalog() {
+  try {
+    const response = await fetch(catalogUrl, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error("Каталог билдов недоступен.");
+    downloadedCatalog = await readCatalog(response.clone());
+    try { await (await caches.open(catalogCache)).put(catalogUrl, response); } catch { /* Offline cache is optional. */ }
+    return true;
+  } catch {
+    if (downloadedCatalog) return false;
+    try {
+      const cached = await (await caches.open(catalogCache)).match(catalogUrl);
+      if (!cached) return false;
+      downloadedCatalog = await readCatalog(cached);
+      return true;
+    } catch { return false; }
+  }
+}
 
 export function leagueSlug(league: string) {
   const words = league.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(/\s+/);
@@ -123,13 +157,63 @@ export async function parseBuild(profile: string, code: string, league: string, 
   };
 }
 
-export async function getNinjaBuilds(league: string, chosen: NinjaClass) {
-  const reference = (references as Record<string, Partial<Record<NinjaClass, Reference>>>)[leagueSlug(league)]?.[chosen];
+async function parseCandidates(reference: Reference | undefined, league: string, chosen: NinjaClass) {
+  const entries = Array.isArray(reference?.builds) ? reference.builds : [];
+  const settled = await Promise.allSettled(entries.map(async entry => ({
+    ...await parseBuild(entry.profile, entry.export, league, chosen, entry.dps, entry.ehp),
+    mainSkill: typeof entry.main_skill === "string" ? entry.main_skill.trim() : undefined,
+  })));
+  return [...new Map(settled.flatMap(result =>
+    result.status === "fulfilled" && result.value.dps && result.value.ehp
+      ? [[result.value.url, result.value] as const] : [])).values()];
+}
+
+function strongestVariants(candidates: Candidate[]) {
+  const variants = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    if (!candidate.mainSkill) continue;
+    const skill = candidate.mainSkill.toLowerCase();
+    const group = variants.get(skill) ?? [];
+    group.push(candidate);
+    variants.set(skill, group);
+  }
+  const popular = [...variants.values()].sort((a, b) => b.length - a.length ||
+    a[0].mainSkill!.localeCompare(b[0].mainSkill!))[0];
+  if (!popular || popular.length < 2) return {
+    builds: [...candidates].sort((a, b) => b.dps! * b.ehp! - a.dps! * a.ehp! || b.level - a.level ||
+      a.name.localeCompare(b.name)),
+    mainSkill: undefined,
+  };
+
+  const percentiles = (metric: "dps" | "ehp") => new Map(candidates.map(build => build[metric]!)
+    .sort((a, b) => a - b).map((value, index) => [value, (index + 1) / candidates.length]));
+  const dpsRanks = percentiles("dps"), ehpRanks = percentiles("ehp");
+  const ranked = popular.map(build => {
+    const dps = dpsRanks.get(build.dps!)!, ehp = ehpRanks.get(build.ehp!)!;
+    return { build, balance: Math.min(dps, ehp), total: dps + ehp };
+  }).sort((a, b) => b.balance - a.balance || b.total - a.total ||
+    b.build.level - a.build.level || a.build.name.localeCompare(b.build.name));
+  return { builds: ranked.slice(0, 5).map(entry => entry.build), mainSkill: popular[0].mainSkill };
+}
+
+export async function getNinjaBuilds(league: string, chosen: NinjaClass, ascendancy?: NinjaAscendancy) {
+  const slug = leagueSlug(league);
+  const bundled = bundledCatalog[slug]?.[chosen];
+  const online = downloadedCatalog?.[slug]?.[chosen];
+  const useOnline = online && (!bundled || (online.reviewed_on ?? "") >= (bundled.reviewed_on ?? ""));
   const [preset, local] = await Promise.all([
-    Promise.all((reference?.builds ?? []).map(entry => parseBuild(entry.profile, entry.export, league, chosen, entry.dps, entry.ehp))),
+    (async () => {
+      if (useOnline) {
+        const fresh = await parseCandidates(online, league, chosen);
+        if (fresh.length) return fresh;
+      }
+      return parseCandidates(bundled, league, chosen);
+    })(),
     isTauriRuntime() ? invoke<NinjaBuild[]>("list_craft_builds", { league, class: chosen }) : Promise.resolve([]),
   ]);
-  return { preset, local };
+  const scopes = ascendancy ? [ascendancy] : [...new Set(preset.map(build => build.ascendancy))];
+  const selected = scopes.map(scope => strongestVariants(preset.filter(build => build.ascendancy === scope)));
+  return { preset: selected.flatMap(group => group.builds), local, mainSkill: ascendancy ? selected[0]?.mainSkill : undefined };
 }
 
 export function saveNinjaBuild(league: string, build: NinjaBuild) {

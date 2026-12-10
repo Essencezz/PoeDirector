@@ -4,7 +4,9 @@ import { CraftSimulator } from "./CraftSimulator";
 import { useEffect, useState } from "react";
 import { isTauriRuntime, parseCraftItem, type CraftItem, type CraftPool, getCraftPrices } from "../lib/tauri";
 
-export function CraftView({ league, refreshNonce, active }: { league: string; refreshNonce: number; active: boolean }) {
+export function CraftView({ league, refreshNonce, referenceRevision, active }: {
+  league: string; refreshNonce: number; referenceRevision: number; active: boolean;
+}) {
   const [builds, setBuilds] = useState<NinjaBuild[]>([]);
   const [prices, setPrices] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -47,7 +49,7 @@ export function CraftView({ league, refreshNonce, active }: { league: string; re
       </label>
       <button type="submit" className="ported-primary" disabled={busy}>Разобрать предмет</button>
     </form>
-    <NinjaBuilds league={league} onBuilds={setBuilds} needed={!!item && active} />
+    <NinjaBuilds league={league} referenceRevision={referenceRevision} onBuilds={setBuilds} needed={!!item && active} />
     {error && <p role="alert">{error}</p>}
     {item && parsed && <>
       <p>{item.name} · {item.rarity}{item.level && ` · уровень предмета ${item.level}`}{item.tier && ` · тир ${item.tier}`}</p>

@@ -22,6 +22,7 @@ const CraftView = lazy(() => import("./components/CraftView").then(module => ({ 
 
 const poedirectorIcon = new URL("./assets/poedirector-icon.png", import.meta.url).href;
 const LEAGUE_REFRESH_MS = 15 * 60 * 1000;
+const REFERENCE_REFRESH_MS = 3 * 60 * 60 * 1000;
 
 type SectionId = "flip" | "market" | "craft" | "settings";
 
@@ -80,6 +81,7 @@ export default function App() {
   const [marketPeriod, setMarketPeriod] = useState(24);
   const pollRunning = useRef(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [referenceRevision, setReferenceRevision] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -151,6 +153,25 @@ export default function App() {
   }, []);
 
   const ready = settings !== null;
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    async function syncReferences() {
+      try {
+        const { refreshReferenceCatalog } = await import("./lib/ninja");
+        if (active && await refreshReferenceCatalog() && active) {
+          setReferenceRevision(value => value + 1);
+        }
+      } catch {
+        // The craft screen can still use the bundled catalog.
+      } finally {
+        if (active) timer = window.setTimeout(syncReferences, REFERENCE_REFRESH_MS);
+      }
+    }
+    void syncReferences();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, []);
+
   useEffect(() => {
     if (!ready) return;
     let active = true;
@@ -306,7 +327,8 @@ export default function App() {
           </div>}
           {visited.has("craft") && <div hidden={activeSection !== "craft"}>
             <Suspense fallback={<p role="status">Загрузка калькулятора…</p>}>
-              <CraftView league={effectiveLeague} refreshNonce={refreshNonce} active={activeSection === "craft"} />
+              <CraftView league={effectiveLeague} refreshNonce={refreshNonce} referenceRevision={referenceRevision}
+                active={activeSection === "craft"} />
             </Suspense>
           </div>}
         </main>
