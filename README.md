@@ -49,6 +49,8 @@ PoeDirector проверяет `ninja_reference_builds.json` в ветке `main
 
 Поле `main_skills` в подборке класса может содержать дополнительные варианты для поиска. Ключ — английское название восхождения, значение — массив названий умений из публичной выдачи poe.ninja. Не указывайте долю игроков по неполной выборке. Пример для Forbidden Rites взят из [выборки Infernalist](https://poe.ninja/poe2/builds/forbiddenrites?class=Infernalist&name=gra&sort=dps).
 
+Общий список активных умений получен из [данных камней Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/b2daddb68760058a2011ce7d49307ce256b8f713/src/Data/Gems.lua). В него входят записи с `grants_active_skill` без тега `support`.
+
 ## Проверка сборки
 
 ```bash

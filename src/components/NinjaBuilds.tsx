@@ -7,6 +7,7 @@ import {
 import { buildSearch, chooseReferenceBuilds, getNinjaBuilds, listMainSkills, ninjaClasses, parseBuild, saveNinjaBuild, skillKey,
   type NinjaAscendancy, type NinjaClass, type NinjaBuild } from "../lib/ninja";
 import { isTauriRuntime } from "../lib/tauri";
+import activeSkills from "../assets/poe2-active-skills.json";
 
 const classIcons: Record<NinjaClass, LucideIcon> = {
   Warrior: Shield, Ranger: BowArrow, Witch: Skull, Sorceress: Zap, Mercenary: Target,
@@ -80,6 +81,7 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
   const [busy, setBusy] = useState(false);
   const [skillOption, setSkillOption] = useState("");
   const [customSkill, setCustomSkill] = useState("");
+  const [skillQuery, setSkillQuery] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -90,8 +92,17 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
 
   const skills = useMemo(() =>
     listMainSkills([...(data?.preset ?? []), ...(data?.local ?? [])], data?.suggestions ?? []), [data]);
+  const catalogSkills = useMemo(() => {
+    const suggested = new Set(skills.map(item => skillKey(item.name)));
+    return activeSkills.filter(name => !suggested.has(skillKey(name)));
+  }, [skills]);
   const manualSkill = customSkill.trim();
-  const skill = skillOption === "custom" ? manualSkill : skills.find(item => skillKey(item.name) === skillOption)?.name;
+  const skill = skillOption === "custom" ? manualSkill
+    : skills.find(item => skillKey(item.name) === skillOption)?.name ?? catalogSkills.find(name => skillKey(name) === skillOption);
+  const query = skillKey(skillQuery);
+  const matches = (name: string) => skillKey(name).includes(query) || skillKey(name) === skillOption;
+  const matchingSuggestions = skills.filter(item => matches(item.name));
+  const matchingCatalog = catalogSkills.filter(matches);
   const ranked = useMemo(() => {
     const local = data?.local.filter(build => !skill || skillKey(build.mainSkill) === skillKey(skill)) ?? [];
     const builds = new Map([...chooseReferenceBuilds(data?.preset ?? [], skill), ...local].map(build => [build.url, build]));
@@ -125,19 +136,27 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
   }
 
   return <>
+    <label>Поиск умения
+      <input type="search" value={skillQuery} onChange={event => setSkillQuery(event.target.value)} placeholder="Например, Comet" />
+    </label>
     <label>Основное умение
       <select value={skillOption === "custom" || skill ? skillOption : ""} onChange={event => setSkillOption(event.target.value)}>
         <option value="">Все умения</option>
-        {skills.map(item => <option key={item.name} value={skillKey(item.name)}>
+        {matchingSuggestions.length > 0 && <optgroup label="Для выбранных класса и лиги">
+          {matchingSuggestions.map(item => <option key={item.name} value={skillKey(item.name)}>
           {item.name}{item.count > 0 ? ` · ${item.count} в подборке` : ""}
-        </option>)}
+          </option>)}
+        </optgroup>}
+        {matchingCatalog.length > 0 && <optgroup label="Каталог активных умений PoE 2">
+          {matchingCatalog.map(name => <option key={name} value={skillKey(name)}>{name}</option>)}
+        </optgroup>}
         <option value="custom">Указать другое умение</option>
       </select>
     </label>
+    {query && !matchingSuggestions.length && !matchingCatalog.length && <small>Умение не найдено по этому запросу.</small>}
     {skillOption === "custom" && <label>Название умения на английском
       <input value={customSkill} onChange={event => setCustomSkill(event.target.value)} maxLength={100} placeholder="Comet" />
     </label>}
-    {data && skills.length === 0 && <small>Для выбранной лиги и класса пока нет данных об основных умениях.</small>}
     <a className="ported-primary ninja-search" href={buildSearch(league, chosen, averageDps, averageEhp, ascendancy, skill)}
       target="_blank" rel="noreferrer"
       title={ranked.length ? `Билдов в выборке ${ranked.length} · DPS ≥ ${averageDps.toLocaleString("ru-RU")} · EHP ≥ ${averageEhp.toLocaleString("ru-RU")}` : undefined}>
