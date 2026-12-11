@@ -1,4 +1,12 @@
 {
+  "forbiddenrites": {
+    "Witch": {
+      "main_skills": {
+        "Infernalist": ["Comet", "Spark", "Frost Bomb", "Ice Nova", "Arc", "Ball Lightning", "Living Bomb"]
+      },
+      "builds": []
+    }
+  },
   "standard": {
     "Warrior": {
       "reviewed_on": "2026-12-08",

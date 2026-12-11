@@ -4,7 +4,7 @@ import {
   Gem, Ghost, Hammer, Hand, Layers, Leaf, Moon, Mountain, Orbit, PawPrint, Shield, ShieldCheck,
   Skull, Sparkles, Sword, Swords, Target, Timer, Trees, Users, Waypoints, Wind, Zap, type LucideIcon,
 } from "lucide-react";
-import { buildSearch, getNinjaBuilds, ninjaClasses, parseBuild, saveNinjaBuild,
+import { buildSearch, chooseReferenceBuilds, getNinjaBuilds, listMainSkills, ninjaClasses, parseBuild, saveNinjaBuild, skillKey,
   type NinjaAscendancy, type NinjaClass, type NinjaBuild } from "../lib/ninja";
 import { isTauriRuntime } from "../lib/tauri";
 
@@ -78,6 +78,8 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
+  const [skillOption, setSkillOption] = useState("");
+  const [customSkill, setCustomSkill] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -86,15 +88,20 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
     return () => { active = false; };
   }, [league, chosen, ascendancy, referenceRevision]);
 
+  const skills = useMemo(() =>
+    listMainSkills([...(data?.preset ?? []), ...(data?.local ?? [])], data?.suggestions ?? []), [data]);
+  const manualSkill = customSkill.trim();
+  const skill = skillOption === "custom" ? manualSkill : skills.find(item => skillKey(item.name) === skillOption)?.name;
   const ranked = useMemo(() => {
-    const builds = new Map([...(data?.preset ?? []), ...(data?.local ?? [])].map(build => [build.url, build]));
-    return [...builds.values()].filter(build => (!ascendancy || build.ascendancy === ascendancy) && build.dps && build.ehp);
-  }, [data, ascendancy]);
+    const local = data?.local.filter(build => !skill || skillKey(build.mainSkill) === skillKey(skill)) ?? [];
+    const builds = new Map([...chooseReferenceBuilds(data?.preset ?? [], skill), ...local].map(build => [build.url, build]));
+    return [...builds.values()].filter(build => build.dps && build.ehp);
+  }, [data, skill]);
   const average = (metric: "dps" | "ehp") => ranked.length
     ? Math.ceil(ranked.reduce((sum, build) => sum + build[metric]!, 0) / ranked.length) : 0;
   const averageDps = average("dps");
   const averageEhp = average("ehp");
-  const missing = data?.local.filter(build => (!ascendancy || build.ascendancy === ascendancy) && (!build.dps || !build.ehp)).length ?? 0;
+  const missing = data?.local.filter(build => !build.dps || !build.ehp).length ?? 0;
   useEffect(() => { onBuilds(ranked); }, [onBuilds, ranked]);
 
   async function submit(fields: FormData) {
@@ -106,6 +113,7 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
       const build = await parseBuild(String(fields.get("profile")), String(fields.get("export")), league, chosen,
         Number(fields.get("dps")), Number(fields.get("ehp")));
       if (ascendancy && build.ascendancy !== ascendancy) throw new Error("Восхождение в экспорте отличается от выбранного.");
+      build.mainSkill = String(fields.get("mainSkill") ?? "").trim() || undefined;
       await saveNinjaBuild(league, build);
       setData(await getNinjaBuilds(league, chosen, ascendancy));
       setFeedback(`Билд ${build.name} сохранён на этом компьютере.`);
@@ -117,7 +125,20 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
   }
 
   return <>
-    <a className="ported-primary ninja-search" href={buildSearch(league, chosen, averageDps, averageEhp, ascendancy)}
+    <label>Основное умение
+      <select value={skillOption === "custom" || skill ? skillOption : ""} onChange={event => setSkillOption(event.target.value)}>
+        <option value="">Все умения</option>
+        {skills.map(item => <option key={item.name} value={skillKey(item.name)}>
+          {item.name}{item.count > 0 ? ` · ${item.count} в подборке` : ""}
+        </option>)}
+        <option value="custom">Указать другое умение</option>
+      </select>
+    </label>
+    {skillOption === "custom" && <label>Название умения на английском
+      <input value={customSkill} onChange={event => setCustomSkill(event.target.value)} maxLength={100} placeholder="Comet" />
+    </label>}
+    {data && skills.length === 0 && <small>Для выбранной лиги и класса пока нет данных об основных умениях.</small>}
+    <a className="ported-primary ninja-search" href={buildSearch(league, chosen, averageDps, averageEhp, ascendancy, skill)}
       target="_blank" rel="noreferrer"
       title={ranked.length ? `Билдов в выборке ${ranked.length} · DPS ≥ ${averageDps.toLocaleString("ru-RU")} · EHP ≥ ${averageEhp.toLocaleString("ru-RU")}` : undefined}>
       <span>Открыть персонажей на poe.ninja</span><ExternalLink size={17} aria-hidden="true" />
@@ -128,6 +149,7 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
       <form onSubmit={event => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
         <label>Ссылка на персонажа<input name="profile" required /></label>
         <label>Код Path of Building<textarea name="export" required /></label>
+        <label>Основное умение из профиля · необязательно<input name="mainSkill" maxLength={100} placeholder="Comet" /></label>
         <label>DPS с профиля · необязательно<input type="number" name="dps" min="0" step="any" /></label>
         <label>EHP с профиля · необязательно<input type="number" name="ehp" min="0" step="any" /></label>
         <button disabled={busy}>Добавить билд</button>
@@ -136,7 +158,6 @@ function NinjaClassView({ league, chosen, ascendancy, referenceRevision, onBuild
     </details>
     {error && <p role="alert">{error}</p>}
     {feedback && <p role="status">{feedback}</p>}
-    {data?.mainSkill && <small>Популярное умение в выборке · {data.mainSkill}</small>}
     {ranked.length > 0 ? <div className="ninja-table">
       <table>
         <thead><tr>{["Персонаж", "Подкласс", "Уровень", "DPS", "Эффективное здоровье", "Источник", "Профиль"]
