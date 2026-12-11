@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LayoutGrid } from "lucide-react";
+import { TradeOverlayImport } from "./TradeOverlayImport";
 import { bookmarkCategories, bookmarkModes, bookmarkTradeLink, type BookmarkMode } from "../lib/tradeBookmarks";
 
 const rows = bookmarkCategories.flatMap(group => [
@@ -58,6 +59,7 @@ export function TradeBookmarksView({ league, canTrade, active }: {
 
   return <section className="ported-screen">
     <p>Готовые поиски баз для лиги <strong>{league}</strong>.</p>
+    <TradeOverlayImport />
     {!canTrade && <p className="ported-info">Выбери действующую торговую лигу, чтобы открыть поиски.</p>}
     <div className="bookmark-filters">
       <label>Тип базы<select value={mode} onChange={event => {

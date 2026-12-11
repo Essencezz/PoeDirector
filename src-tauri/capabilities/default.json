@@ -13,6 +13,7 @@
         { "url": "https://ru.pathofexile.com/trade2" },
         { "url": "https://ru.pathofexile.com/trade2/*" },
         { "url": "https://www.pathofexile.com/trade2/*" },
+        { "url": "https://unstoppablepoe.com/bookmarks/" },
         { "url": "https://beta.craftofexile.com/*" }
       ]
     }

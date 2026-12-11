@@ -95,6 +95,11 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: end; gap: .75rem;
 }
+.bookmark-overlay > :not(summary) { margin-top: .5rem; }
+.bookmark-overlay div[role="status"]:empty { margin-top: 0; }
+.bookmark-overlay-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.bookmark-overlay-actions button { display: inline-flex; align-items: center; gap: .4rem; }
+.bookmark-overlay small a { text-decoration: underline; }
 .bookmark-category-filter { min-width: 0; margin: 0; padding: 0; border: 0; }
 .bookmark-category-filter legend { margin-bottom: .4rem; font-size: .875rem; }
 .bookmark-category-options { display: flex; flex-wrap: wrap; gap: .4rem; }
