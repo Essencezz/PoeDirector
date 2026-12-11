@@ -167,6 +167,18 @@
 }
 .ninja-search svg { flex: 0 0 auto; }
 .ninja-search:hover { filter: brightness(1.1); }
+.ninja-skill-picker { position: relative; display: grid; gap: .35rem; min-width: 0; }
+.ninja-skill-field { display: flex; gap: .35rem; }
+.ninja-skill-field input { flex: 1; }
+.ninja-skill-field button { display: grid; place-items: center; flex: none; }
+.ninja-skill-options {
+  position: absolute; z-index: 3; inset: 100% 0 auto; max-height: 15rem; overflow: auto;
+  margin: .25rem 0 0; padding: .3rem; list-style: none;
+  border: 1px solid var(--scanner-border); border-radius: .5rem; background: var(--theme-control,#252932);
+}
+.ninja-skill-options li { display: flex; justify-content: space-between; gap: .6rem; padding: .4rem .6rem; border-radius: .35rem; cursor: pointer; }
+.ninja-skill-options li:is(:hover, [data-highlighted="true"]) { background: var(--scanner-surface); }
+.ninja-skill-options li[aria-selected="true"] { color: var(--scanner-accent); }
 .ninja-search:focus-visible { outline: 2px solid var(--scanner-accent); outline-offset: 3px; }
 .ninja-table { overflow-x: auto; }
 .ninja-table table { width: 100%; border-collapse: collapse; }
