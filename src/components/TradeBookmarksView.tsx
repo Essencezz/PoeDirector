@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { bookmarkCategories, bookmarkModes, bookmarkTradeLink, type BookmarkMode } from "../lib/tradeBookmarks";
 
-const sourceUrl = "https://unstoppablepoe.com/bookmarks/";
 const rows = bookmarkCategories.flatMap(group => [
   { key: group.id, group, title: `Все базы · ${group.name}`, base: undefined },
   ...group.bases.map(base => ({ key: `${group.id}:${base[1]}`, group, title: base[0], base })),
@@ -48,7 +47,7 @@ export function TradeBookmarksView({ league, canTrade, active }: {
     (!category || row.group.id === category) && (mode !== "socketed" || row.group.sockets) &&
     searchKey([row.title, row.base?.[1], row.group.name].filter(Boolean).join(" ")).includes(query));
 
-  return <section className="ported-screen trade-bookmarks">
+  return <section className="ported-screen">
     <p>Готовые поиски баз для лиги <strong>{league}</strong>.</p>
     {!canTrade && <p className="ported-info">Выбери действующую торговую лигу, чтобы открыть поиски.</p>}
     <div className="bookmark-filters">
@@ -76,9 +75,14 @@ export function TradeBookmarksView({ league, canTrade, active }: {
       {visible.map(row => {
         const links = ready?.links.get(row.key);
         return <li key={row.key}>
-          <div>
-            <strong>{row.title}</strong>
-            {row.base && <small>{row.base[1]} · {row.group.name}</small>}
+          <div className="bookmark-base">
+            {row.base && <img className="bookmark-base-icon"
+              src={`https://cdn.poe2db.tw/image/Art/2DItems/${row.base[2]}.webp`}
+              alt="" width={40} height={40} loading="lazy" decoding="async" />}
+            <div>
+              <strong>{row.title}</strong>
+              {row.base && <small>{row.base[1]} · {row.group.name}</small>}
+            </div>
           </div>
           {links && <div className="bookmark-languages">
             <a href={links[0]} aria-label={`Русский трейд · ${row.title}`} target="_blank" rel="noreferrer">RU</a>
@@ -87,6 +91,5 @@ export function TradeBookmarksView({ league, canTrade, active }: {
         </li>;
       })}
     </ul>
-    <small>Идея каталога · <a href={sourceUrl} target="_blank" rel="noreferrer">UnstoppablePoE</a></small>
   </section>;
 }

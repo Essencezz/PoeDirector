@@ -102,6 +102,8 @@
   background: var(--scanner-surface);
 }
 .bookmark-results small { display: block; color: var(--scanner-muted); }
+.bookmark-base { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.bookmark-base-icon { width: 2.5rem; height: 2.5rem; flex: none; object-fit: contain; }
 .bookmark-languages { display: flex; gap: .35rem; flex-shrink: 0; }
 .bookmark-languages a {
   display: grid; place-items: center; min-width: 2.65rem; min-height: 2.25rem;
@@ -109,7 +111,6 @@
   font-weight: 700; text-decoration: none;
 }
 .bookmark-languages a:is(:hover, :focus-visible) { border-color: var(--scanner-accent); }
-.trade-bookmarks > small a { text-decoration: underline; }
 .ported-market-filters { display: grid; grid-template-columns: 2fr 2fr 1fr; align-items: end; gap: 1rem; }
 .ported-market-filters .ported-check { display: flex; align-items: center; min-height: 2.5rem; }
 @container (max-width: 44rem) {
