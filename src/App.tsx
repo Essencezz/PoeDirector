@@ -1,7 +1,8 @@
 import { AppUpdates } from "./components/AppUpdates";
 import { MarketView } from "./components/MarketView";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, BarChart3, Hammer, ChevronsLeft, ChevronsRight, RefreshCw, Settings, X } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Hammer, ChevronsLeft, ChevronsRight, Compass, RefreshCw, Settings, X } from "lucide-react";
+import { FeaturesView } from "./components/FeaturesView";
 import { FlipView } from "./components/FlipView";
 import { SettingsView } from "./components/SettingsView";
 import { isSoloLeague, pastSoloLeagues, pastTradeLeagues } from "./lib/leagues";
@@ -25,7 +26,7 @@ const poedirectorIcon = new URL("./assets/poedirector-icon.png", import.meta.url
 const LEAGUE_REFRESH_MS = 15 * 60 * 1000;
 const REFERENCE_REFRESH_MS = 3 * 60 * 60 * 1000;
 
-type SectionId = "flip" | "market" | "craft" | "settings";
+type SectionId = "flip" | "market" | "craft" | "features" | "settings";
 
 interface NavItem {
   id: SectionId;
@@ -33,6 +34,8 @@ interface NavItem {
 
   icon: typeof ArrowLeftRight;
 }
+
+const SETTINGS_SECTION: NavItem = { id: "settings", label: "Настройки", icon: Settings };
 
 const SECTIONS: NavItem[] = [
   {
@@ -51,18 +54,16 @@ const SECTIONS: NavItem[] = [
     icon: Hammer,
   },
   {
-    id: "settings",
-    label: "Настройки",
-    icon: Settings,
+    id: "features",
+    label: "Возможности программы",
+    icon: Compass,
   },
+  SETTINGS_SECTION,
 ];
 
 function resolveInitialTab(settings: AppSettings): SectionId {
   const target = settings.startup === "last" ? settings.last_tab : settings.startup;
-  if (target === "flip" || target === "market" || target === "craft" || target === "settings") {
-    return target;
-  }
-  return "flip";
+  return SECTIONS.find(section => section.id === target)?.id ?? "flip";
 }
 
 export default function App() {
@@ -320,35 +321,36 @@ export default function App() {
           {feedback && <div className="market-freshness-feedback">{feedback}</div>}
         </div>
         <nav className="section-navigation">{SECTIONS.filter(s => s.id !== "settings").map(navigationButton)}</nav>
-        <div className="navigation-footer">{navigationButton(SECTIONS[3])}</div>
+        <div className="navigation-footer">{navigationButton(SETTINGS_SECTION)}</div>
       </aside>
       <div className="director-main">
         <main className="director-content">
           <header className="scanner-heading" data-section={activeSection}><h1>{current.label}</h1></header>
           <AppUpdates settingsOpen={activeSection === "settings"} />
           {errorText && <div role="alert">{errorText}</div>}
-          {visited.has("flip") && <div hidden={activeSection !== "flip"}>
+          {visited.has("flip") && <div id="flip" hidden={activeSection !== "flip"}>
             {archived ? <p className="ported-info">Лига завершилась. Сохранённые цены доступны в <button
               onClick={() => handleSelectSection("market")}>обзоре рынка</button>.</p>
               : <FlipView key={effectiveLeague} league={effectiveLeague} refreshNonce={refreshNonce}
                 utc={settings?.use_utc ?? false} active={activeSection === "flip"} />}
           </div>}
-          {visited.has("settings") && settings && <div hidden={activeSection !== "settings"}>
+          {visited.has("settings") && settings && <div id="settings" hidden={activeSection !== "settings"}>
             <SettingsView settings={settings} league={effectiveLeague} marketStatus={marketStatus}
               refreshing={refreshingGgg} feedback={feedback}
               onUpdateSettings={handleUpdateSettings}
               onCheckNow={() => void handleRefreshGgg()} />
           </div>}
-          {visited.has("market") && <div hidden={activeSection !== "market"}>
+          {visited.has("market") && <div id="market" hidden={activeSection !== "market"}>
             <MarketView league={effectiveLeague} archived={archived} refreshNonce={refreshNonce} utc={settings?.use_utc ?? false}
               period={marketPeriod} setPeriod={setMarketPeriod} active={activeSection === "market"} />
           </div>}
-          {visited.has("craft") && <div hidden={activeSection !== "craft"}>
+          {visited.has("craft") && <div id="craft" hidden={activeSection !== "craft"}>
             <Suspense fallback={<p role="status">Загрузка калькулятора…</p>}>
               <CraftView league={effectiveLeague} refreshNonce={refreshNonce} referenceRevision={referenceRevision}
                 active={activeSection === "craft"} />
             </Suspense>
           </div>}
+          {activeSection === "features" && <FeaturesView onNavigate={handleSelectSection} />}
         </main>
       </div>
     </div>

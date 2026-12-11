@@ -15,6 +15,7 @@ const STARTUP_OPTIONS = [
   { value: "flip", label: "Флип валюты" },
   { value: "market", label: "Обзор рынка" },
   { value: "craft", label: "Калькулятор крафта" },
+  { value: "features", label: "Возможности программы" },
   { value: "last", label: "Последняя открытая" },
 ];
 

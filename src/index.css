@@ -81,6 +81,16 @@
 .ported-period { display: flex; gap: .25rem; margin-top: .5rem; }
 .ported-period [aria-pressed="true"] { color: var(--scanner-accent); border-color: currentColor; }
 .ported-info { background: var(--theme-tint,#1e2f46); padding: .8rem 1rem; border-radius: .5rem; }
+.features-list { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 0; max-width: 46rem; }
+.features-list a {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: .9rem 1rem; border: 1px solid var(--scanner-border); border-radius: .75rem;
+  background: var(--scanner-surface); color: inherit; text-decoration: none;
+}
+.features-list a:is(:hover, :focus-visible) { border-color: var(--scanner-accent); }
+.features-list strong { font-size: 1rem; }
+.features-list p { margin: .25rem 0 0; color: var(--scanner-muted); font-size: .9rem; }
+.features-list svg { flex: none; color: var(--scanner-accent); }
 .ported-market-filters { display: grid; grid-template-columns: 2fr 2fr 1fr; align-items: end; gap: 1rem; }
 .ported-market-filters .ported-check { display: flex; align-items: center; min-height: 2.5rem; }
 @container (max-width: 44rem) {
