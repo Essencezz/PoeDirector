@@ -109,6 +109,7 @@ export interface FlipRouteDto {
 export interface FlipResponse {
   league: string;
   boundary: number;
+  price_hour: number | null;
   has_market_data: boolean;
   currencies: CurrencyOption[];
   base: string;
@@ -212,6 +213,7 @@ export async function getFlipRoutes(request: FlipRequest): Promise<FlipResponse>
     return {
       league: request.league,
       boundary: Math.floor(Date.now() / 3600000) * 3600,
+      price_hour: null,
       has_market_data: false,
       currencies: [],
       base: request.base ?? "Metadata/Items/Currency/CurrencyAddModToRare",
@@ -295,7 +297,7 @@ export function pollMarketHistory(league: string, hours: number): Promise<boolea
   return isTauriRuntime() ? invoke("poll_market_history", { league, hours }) : Promise.resolve(false);
 }
 
-export interface RouteReplay { quotes: [number, number][]; failure: string | null }
+export interface RouteReplay { price_hour: number | null; quotes: [number, number][]; failure: string | null }
 
 export function replayFlipRoute(league: string, pairs: [string, string][], amount: number): Promise<RouteReplay> {
   return invoke("replay_flip_route", { league, pairs, amount });

@@ -35,6 +35,14 @@ function formatNumber(n: number): string {
   return n.toLocaleString("ru-RU");
 }
 
+function formatPriceHour(hour: number, utc: boolean): string {
+  const format = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: utc ? "UTC" : undefined,
+  });
+  return `${format.formatRange(hour * 1000, (hour + 3600) * 1000)}${utc ? " UTC" : ""}`;
+}
+
 function NumberControl({ label, value, min, placeholder, help, gold, onChange }: {
   label: string; value: string; min: number; placeholder?: string; help: string; gold?: boolean;
   onChange: (value: string) => void;
@@ -173,7 +181,7 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
   if (data && !data.has_market_data && !followRoute) {
     return (
       <div className="rounded-xl border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6 text-sm text-[var(--scanner-muted)]">
-        Для этой лиги пока нет цен.
+        Для этой лиги пока нет сохранённых данных об обменах.
         Нажмите «Обновить» или дождитесь автоматической загрузки.
       </div>
     );
@@ -181,6 +189,7 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
 
   const remainingFees = followRoute?.steps.slice(followStep).map(step => step.gold_cost) ?? [];
   const knownFees = remainingFees.filter((fee): fee is number => fee !== null);
+  const priceHour = replay?.price_hour ?? data?.price_hour;
 
   function routeCard(route: FlipRouteDto, following = false) {
     const opened = (following ? openAlternative : expandedIndex) === route.index;
@@ -299,6 +308,10 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
       {!followRoute && <small title="Начальная сумма может отличаться от указанной на 15% в обе стороны. Прибыль считается с запасом на случай изменения курса.">Как рассчитан маршрут</small>}
       <section className="route-picker">
         <div className="route-picker-title">Варианты маршрутов</div>
+        {priceHour != null && <small className="follow-note">
+          Расчёт по обменам за {formatPriceHour(priceHour, utc)}.
+          {!followRoute && data && priceHour < data.boundary - 3600 && " За более поздние часы данных пока нет."}
+        </small>}
         {loading && <small role="status">Пересчёт маршрутов…</small>}
         {data?.routes.length === 0 && !followRoute && <div className="ported-info">
           С этими настройками прибыльных маршрутов не найдено.
@@ -330,12 +343,12 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
                     ? `Маршрут был бы прибыльным в ${followRoute.stability_profitable} из ${followRoute.stability_checked} часов, для которых есть цены.`
                     : "Пока мало данных, чтобы проверить, был ли маршрут прибыльным в прошлые часы."}</small>
                   {replay && !replay.failure && replay.quotes.length > 0 && <p className="ported-info">
-                    По новым ценам в конце маршрута получится примерно {formatNumber(replay.quotes.at(-1)![1])} × {followRoute.base_name}.
+                    По этим ценам в конце маршрута получится примерно {formatNumber(replay.quotes.at(-1)![1])} × {followRoute.base_name}.
                   </p>}
                   {replay?.failure && <p role="status">
-                    По новым ценам шаг {followStep + replay.quotes.length + 1} выполнить не получится.
-                    {replay.failure === "missing" && " Для этой пары валют пока нет новой цены."}
-                    {replay.failure === "volume" && " За прошлый час обменяли слишком мало валюты для такой заявки."}
+                    По этим данным шаг {followStep + replay.quotes.length + 1} рассчитать не получится.
+                    {replay.failure === "missing" && " В сводке нет обменов для этой пары валют."}
+                    {replay.failure === "volume" && " За этот час обменяли слишком мало валюты для такой заявки."}
                     {replay.failure === "zero" && " За эту сумму не получается купить даже одну единицу."}
                   </p>}
                   {followStep > 0 && <details className="flip-exchange"><summary>Выполненные обмены · {followStep}</summary>

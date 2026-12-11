@@ -86,6 +86,7 @@ pub struct FlipRouteDto {
 pub struct FlipResponse {
     pub league: String,
     pub boundary: i64,
+    pub price_hour: Option<i64>,
     pub has_market_data: bool,
     pub currencies: Vec<CurrencyOption>,
     pub base: String,
@@ -960,8 +961,17 @@ fn market_rows(conn: &Connection, league: &str, cutoff: i64, boundary: i64) -> R
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
+fn latest_flip_hour(conn: &Connection, league: &str, boundary: i64) -> Result<Option<i64>, CoreError> {
+    Ok(conn.query_row(
+        "SELECT MAX(seen) FROM stats WHERE league = ?1 AND source = 'GGG' AND seen < ?2",
+        params![league, boundary],
+        |row| row.get(0),
+    )?)
+}
+
 #[derive(Serialize)]
 pub struct RouteReplay {
+    pub price_hour: Option<i64>,
     pub quotes: Vec<(i64, i64)>,
     pub failure: Option<&'static str>,
 }
@@ -970,14 +980,24 @@ pub fn latest_route_replay(
     conn: &Connection, league: &str, pairs: &[(String, String)], amount: i64,
 ) -> Result<RouteReplay, CoreError> {
     let boundary = chrono::Utc::now().timestamp().div_euclid(3600) * 3600;
-    let markets = market_rows(conn, league, boundary - 3600, boundary)?;
+    replay_at(conn, league, pairs, amount, boundary)
+}
+
+fn replay_at(
+    conn: &Connection, league: &str, pairs: &[(String, String)], amount: i64, boundary: i64,
+) -> Result<RouteReplay, CoreError> {
+    let price_hour = latest_flip_hour(conn, league, boundary)?;
+    let Some(hour) = price_hour else {
+        return Ok(RouteReplay { price_hour, quotes: Vec::new(), failure: Some("missing") });
+    };
+    let markets = market_rows(conn, league, hour, hour + 3600)?;
     let rates = historical_rates(&markets).into_iter()
         .map(|rate| ((rate.give.clone(), rate.get.clone()), rate)).collect();
     let (steps, failure) = replay_pairs(
         pairs.iter().map(|(give, get)| (give.as_str(), get.as_str())),
         amount, &rates, None, gold_fees_map(),
     );
-    Ok(RouteReplay { quotes: steps.into_iter().map(|(_, paid, received)| (paid, received)).collect(), failure })
+    Ok(RouteReplay { price_hour, quotes: steps.into_iter().map(|(_, paid, received)| (paid, received)).collect(), failure })
 }
 
 pub fn compute_flips(conn: &Connection, req: &FlipRequest) -> Result<FlipResponse, CoreError> {
@@ -990,36 +1010,29 @@ pub fn compute_flips_at(
     req: &FlipRequest,
     boundary: i64,
 ) -> Result<FlipResponse, CoreError> {
-    let history_hours = ROUTE_CHECK_HOURS + 1;
-    let cutoff = boundary - history_hours * 3600;
-
-    let markets = market_rows(conn, &req.league, cutoff, boundary)?;
-
-    let history = route_market_history(&markets, boundary, ROUTE_CHECK_HOURS);
-
-    let mut market_items: HashSet<String> = markets
-        .iter()
-        .filter(|m| m.seen >= boundary - 7200)
-        .flat_map(|m| [m.item.clone(), m.unit.clone()])
-        .collect();
-    if market_items.is_empty() {
-        market_items = markets
-            .iter()
-            .flat_map(|m| [m.item.clone(), m.unit.clone()])
-            .collect();
-    }
-
-    if market_items.is_empty() {
+    let Some(price_hour) = latest_flip_hour(conn, &req.league, boundary)? else {
         return Ok(FlipResponse {
             league: req.league.clone(),
             boundary,
+            price_hour: None,
             has_market_data: false,
             currencies: Vec::new(),
             base: req.base.clone().unwrap_or_else(|| EXALTED_ORB.to_string()),
             blacklist: Vec::new(),
             routes: Vec::new(),
         });
-    }
+    };
+    let snapshot_end = price_hour + 3600;
+    let history_hours = ROUTE_CHECK_HOURS + 1;
+    let cutoff = snapshot_end - history_hours * 3600;
+    let markets = market_rows(conn, &req.league, cutoff, snapshot_end)?;
+    let history = route_market_history(&markets, snapshot_end, ROUTE_CHECK_HOURS);
+
+    let market_items: HashSet<String> = markets
+        .iter()
+        .filter(|m| m.seen >= snapshot_end - 7200)
+        .flat_map(|m| [m.item.clone(), m.unit.clone()])
+        .collect();
 
     let mut currencies: Vec<CurrencyOption> = market_items
         .iter()
@@ -1056,9 +1069,8 @@ pub fn compute_flips_at(
         .collect();
     let excluded: HashSet<&str> = blacklist.iter().map(String::as_str).collect();
 
-    let latest_hour = boundary - 3600;
     let edges: Vec<Rate> = history
-        .get(&latest_hour)
+        .get(&price_hour)
         .map(|m| {
             m.values()
                 .filter(|edge| {
@@ -1183,6 +1195,7 @@ pub fn compute_flips_at(
     Ok(FlipResponse {
         league: req.league.clone(),
         boundary,
+        price_hour: Some(price_hour),
         has_market_data: true,
         currencies,
         base,
@@ -1304,5 +1317,42 @@ mod tests {
         )
         .unwrap();
         assert!(gold_limited.routes.is_empty());
+    }
+
+    #[test]
+    fn uses_most_recent_completed_hour_with_exchanges_in_this_league() {
+        let conn = open_in_memory().unwrap();
+        let boundary = 1_700_002_800;
+        let last_hour = boundary - 3600;
+        let older_hour = boundary - 6 * 3600;
+        insert_pair(&conn, "Standard", older_hour, EXALTED_ORB, CHAOS_ORB, 1000, 1000);
+        insert_pair(&conn, "Standard", older_hour, CHAOS_ORB, DIVINE_ORB, 1000, 100);
+        insert_pair(&conn, "Standard", older_hour, DIVINE_ORB, EXALTED_ORB, 100, 1300);
+        insert_pair(&conn, "Hardcore", last_hour, EXALTED_ORB, CHAOS_ORB, 1000, 1000);
+        insert_pair(&conn, "Standard", boundary, EXALTED_ORB, DIVINE_ORB, 1000, 100);
+        let request = FlipRequest {
+            league: "Standard".into(),
+            capital: 100,
+            base: Some(EXALTED_ORB.into()),
+            max_steps: 5,
+            sort_mode: SortMode::Optimal,
+            gold_budget: None,
+            blacklist: None,
+        };
+        let pairs = [(EXALTED_ORB.into(), CHAOS_ORB.into())];
+        let fallback = compute_flips_at(&conn, &request, boundary).unwrap();
+        assert_eq!(fallback.price_hour, Some(older_hour));
+        assert!(!fallback.routes.is_empty());
+        let replay = replay_at(&conn, "Standard", &pairs, 100, boundary).unwrap();
+        assert_eq!(replay.price_hour, Some(older_hour));
+        assert_eq!(replay.quotes, [(100, 100)]);
+
+        insert_pair(&conn, "Standard", last_hour, EXALTED_ORB, DIVINE_ORB, 1000, 100);
+        let fresh = compute_flips_at(&conn, &request, boundary).unwrap();
+        assert_eq!(fresh.price_hour, Some(last_hour));
+        assert!(fresh.routes.is_empty());
+        let replay = replay_at(&conn, "Standard", &pairs, 100, boundary).unwrap();
+        assert_eq!(replay.price_hour, Some(last_hour));
+        assert_eq!(replay.failure, Some("missing"));
     }
 }
