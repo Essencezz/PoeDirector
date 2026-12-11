@@ -33,6 +33,6 @@ export function TradeOverlayImport() {
     {manual && <label>Скопируй код {languages[manual]} вручную
       <textarea readOnly value={overlayBookmarks[manual]} onFocus={event => event.currentTarget.select()} />
     </label>}
-    <small>{overlayBookmarks.searches} поисков в папке · <a href={overlayBookmarks.source} target="_blank" rel="noreferrer">Источник кодов</a></small>
+    <small>{overlayBookmarks.searches} поисков в папке</small>
   </details>;
 }
