@@ -11,6 +11,7 @@ export function AppUpdates({ settingsOpen }: { settingsOpen: boolean }) {
   const [error, setError] = useState("");
   const pending = useRef<Update | null>(null);
   const [prompt, setPrompt] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
   const enabled = isTauriRuntime() && /Windows/i.test(navigator.userAgent);
 
@@ -27,6 +28,10 @@ export function AppUpdates({ settingsOpen }: { settingsOpen: boolean }) {
       pending.current = null;
     };
   }, [enabled]);
+
+  useEffect(() => {
+    if (prompt && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [prompt]);
 
   async function checkUpdate(startup = false, active = () => true) {
     if (busy.current) return;
@@ -86,24 +91,40 @@ export function AppUpdates({ settingsOpen }: { settingsOpen: boolean }) {
   }
 
   if (!settingsOpen && !prompt) return null;
-  return <section className="settings-market border">
-    <h3 className="text-2xl font-bold">{prompt && available ? `Доступна версия ${available.version}` : "Обновление приложения"}</h3>
+  const content = <>
+    <h3 id="app-update-title" className="text-2xl font-bold">{prompt && available ? `Доступна версия ${available.version}` : "Обновление приложения"}</h3>
     <div className="mt-4 grid gap-3">
       {version && <p>Установлена версия {version}</p>}
       <div className="flex flex-wrap gap-2">
-        {settingsOpen && <button type="button" disabled={!enabled || phase !== "idle"} onClick={() => void checkUpdate()}
-          className="rounded-lg border border-[var(--scanner-border)] px-4 py-2 enabled:cursor-pointer disabled:opacity-50">
+        {!prompt && <button type="button" disabled={!enabled || phase !== "idle"} onClick={() => void checkUpdate()}
+          className="rounded-[var(--control-radius)] border border-[var(--scanner-border)] px-4 py-2 enabled:cursor-pointer disabled:opacity-50">
           {phase === "checking" ? "Проверяю…" : "Проверить обновления"}
         </button>}
         {available && <button type="button" disabled={phase !== "idle"} onClick={() => void installUpdate()}
-          className="rounded-lg bg-[var(--scanner-accent)] px-4 py-2 text-[var(--theme-on-accent,#21190f)] enabled:cursor-pointer disabled:opacity-50">
+          className="rounded-[var(--control-radius)] bg-[var(--scanner-accent)] px-4 py-2 text-[var(--theme-on-accent,#21190f)] enabled:cursor-pointer disabled:opacity-50">
           Установить {available.version}
         </button>}
         {prompt && <button type="button" disabled={phase === "installing"} onClick={() => setPrompt(false)}
-          className="rounded-lg border border-[var(--scanner-border)] px-4 py-2 enabled:cursor-pointer disabled:opacity-50">Позже</button>}
+          className="rounded-[var(--control-radius)] border border-[var(--scanner-border)] px-4 py-2 enabled:cursor-pointer disabled:opacity-50">Позже</button>}
       </div>
       {message && <p role="status">{message}</p>}
       {error && <p role="alert" className="break-words">{error}</p>}
     </div>
-  </section>;
+  </>;
+
+  if (prompt) {
+    return <dialog
+      ref={dialog}
+      aria-labelledby="app-update-title"
+      onCancel={event => {
+        event.preventDefault();
+        if (phase !== "installing") setPrompt(false);
+      }}
+      className="app-update-dialog fixed inset-0 m-auto max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-md overflow-auto rounded-[var(--panel-radius)] border border-[var(--scanner-border)] bg-[var(--scanner-surface)] p-6 text-inherit backdrop:bg-black/60"
+    >
+      {content}
+    </dialog>;
+  }
+
+  return <section className="settings-market border">{content}</section>;
 }

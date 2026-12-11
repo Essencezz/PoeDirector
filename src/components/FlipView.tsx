@@ -1,7 +1,8 @@
 import { CurrencyPicker } from "./CurrencyPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { Info, Minus, Plus, X } from "lucide-react";
 import { FollowStep, RouteDetails, RouteSummary } from "./FlipRoute";
+import { RecipeList } from "./RecipeList";
 import {
   getFlipRoutes,
   replayFlipRoute,
@@ -52,13 +53,13 @@ function NumberControl({ label, value, min, placeholder, help, gold, onChange }:
   return <div className="flip-number">
     <label>
       <span className="flip-number-label">
-        {gold && <img src={goldCoin} alt="" />}{label}<span title={help} aria-label={help}>ⓘ</span>
+        {gold && <img src={goldCoin} alt="" />}{label}<span title={help} aria-label={help}><Info size={16} aria-hidden="true" /></span>
       </span>
       <span className="flip-number-field">
         <input type="number" min={min} step="1" placeholder={placeholder} value={value}
           onChange={event => onChange(event.target.value)} />
-        <button type="button" aria-label={`Уменьшить: ${label}`} disabled={numeric <= min} onClick={() => step(-1)}><Minus size={15} /></button>
-        <button type="button" aria-label={`Увеличить: ${label}`} onClick={() => step(1)}><Plus size={15} /></button>
+        <button type="button" aria-label={`Уменьшить: ${label}`} disabled={numeric <= min} onClick={() => step(-1)}><Minus size={16} /></button>
+        <button type="button" aria-label={`Увеличить: ${label}`} onClick={() => step(1)}><Plus size={16} /></button>
       </span>
     </label>
   </div>;
@@ -240,7 +241,11 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
               })}
             </div>
           )}
-          <div className="relative">
+          <div className="relative" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setBlacklistQuery("");
+          }} onKeyDown={event => {
+            if (event.key === "Escape") setBlacklistQuery("");
+          }}>
             <input
               type="text"
               value={blacklistQuery}
@@ -249,7 +254,7 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
               className="w-full rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#171920)] px-3 py-1.5 text-sm text-[var(--scanner-ink)] placeholder:text-[var(--scanner-muted)]/60 outline-none focus:border-[var(--scanner-accent)]"
             />
             {blacklistQuery.trim() !== "" && availableToExclude.length > 0 && (
-              <div className="mt-1 flex flex-wrap gap-1.5 rounded-lg border border-[var(--scanner-border)] bg-[var(--theme-control,#171920)] p-2">
+              <div className="dropdown-panel flex flex-wrap gap-1.5">
                 {availableToExclude.map((c) => (
                   <button
                     key={c.id}
@@ -366,6 +371,7 @@ export function FlipView({ league, refreshNonce, utc, active }: FlipViewProps) {
           </> : data?.routes.map(route => routeCard(route))}
         </div>
       </section>
+      {data && !followRoute && <RecipeList recipes={data.recipes ?? []} />}
     </div>
   );
 }

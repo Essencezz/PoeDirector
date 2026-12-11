@@ -3,6 +3,7 @@ pub mod currency;
 pub mod error;
 pub mod flips;
 pub mod market;
+pub mod recipes;
 pub mod sources;
 pub mod storage;
 

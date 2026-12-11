@@ -1,7 +1,7 @@
 import { AppUpdates } from "./components/AppUpdates";
 import { MarketView } from "./components/MarketView";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, BarChart3, Bookmark, Hammer, ChevronsLeft, ChevronsRight, Compass, RefreshCw, Settings, X } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Bookmark, Hammer, ChevronsLeft, ChevronsRight, Compass, RefreshCw, Settings } from "lucide-react";
 import { FeaturesView } from "./components/FeaturesView";
 import { FlipView } from "./components/FlipView";
 import { SettingsView } from "./components/SettingsView";
@@ -301,22 +301,18 @@ export default function App() {
         </div>
         <div className="league-panel">
           <label htmlFor="league-choice">Лига</label>
-          <span className="league-select">
-            <select id="league-choice" value={visibleLeague} onChange={e => handleLeagueChange(e.target.value)}>
-              <option value="">{automaticLeague} · авто</option>
-              {seasonalLeagues.length > 0 && <optgroup label="Текущие сезоны">
-                {seasonalLeagues.map(name => <option key={name}>{name}</option>)}
-              </optgroup>}
-              <optgroup label="Постоянные лиги">
-                {permanentLeagues.map(name => <option key={name}>{name}</option>)}
-              </optgroup>
-              {archivedLeagues.length > 0 && <optgroup label="Предыдущие сезоны">
-                {archivedLeagues.map(name => <option key={name}>{name}</option>)}
-              </optgroup>}
-            </select>
-            {visibleLeague && <button type="button" aria-label="Выбирать лигу автоматически"
-              onClick={() => handleLeagueChange("")}><X size={13} /></button>}
-          </span>
+          <select id="league-choice" value={visibleLeague} onChange={e => handleLeagueChange(e.target.value)}>
+            <option value="">{automaticLeague} · авто</option>
+            {seasonalLeagues.length > 0 && <optgroup label="Текущие сезоны">
+              {seasonalLeagues.map(name => <option key={name}>{name}</option>)}
+            </optgroup>}
+            <optgroup label="Постоянные лиги">
+              {permanentLeagues.map(name => <option key={name}>{name}</option>)}
+            </optgroup>
+            {archivedLeagues.length > 0 && <optgroup label="Предыдущие сезоны">
+              {archivedLeagues.map(name => <option key={name}>{name}</option>)}
+            </optgroup>}
+          </select>
         </div>
         <div className="market-freshness">
           <div className="market-freshness-status">{archived ? "Архив лиги" : hasLiveEconomy

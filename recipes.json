@@ -1,0 +1,36 @@
+[
+  {
+    "id": "origin_core",
+    "inputs": {
+      "Metadata/Items/Pinnacle/MothersoulEmbryo": 1,
+      "Metadata/Items/Pinnacle/MothersoulEgg": 1
+    },
+    "output": {
+      "Metadata/Items/Pinnacle/MothersoulCombined": 1
+    },
+    "action_minutes": 5,
+    "note": "Собрать на карте"
+  },
+  {
+    "id": "simulacrum",
+    "inputs": {
+      "Metadata/Items/Currency/CurrencyAfflictionShard": 300
+    },
+    "output": {
+      "Metadata/Items/MapFragments/CurrencyAfflictionFragment": 1
+    },
+    "action_minutes": 0,
+    "note": "Объединить в инвентаре"
+  },
+  {
+    "id": "breachstone",
+    "inputs": {
+      "Metadata/Items/Currency/CurrencyBreachShard": 300
+    },
+    "output": {
+      "Metadata/Items/MapFragments/CurrencyBreachFragment": 1
+    },
+    "action_minutes": 0,
+    "note": "Объединить в инвентаре"
+  }
+]

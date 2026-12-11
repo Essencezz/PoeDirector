@@ -80,7 +80,7 @@ export function MainSkillPicker({ suggested, catalog, value, onChange }: {
             else { input.current?.focus(); setOpen(true); }
           }}><ChevronDown size={16} aria-hidden="true" /></button>}
     </div>
-    {open && <ul id={`${id}-list`} role="listbox" aria-label="Умения PoE 2" className="ninja-skill-options">
+    {open && <ul id={`${id}-list`} role="listbox" aria-label="Умения PoE 2" className="dropdown-panel ninja-skill-options">
       {entries.map((option, index) => {
         const custom = query && !exact && index === entries.length - 1;
         return <li key={option.name} id={`${id}-option-${index}`} role="option"

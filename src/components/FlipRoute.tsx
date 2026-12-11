@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import { MarketChart } from "./MarketChart";
 import { getMarketHistory, type FlipRouteDto, type FlipStepDto, type MarketCurrency } from "../lib/tauri";
 const goldCoin = new URL("../../gold-coin.webp", import.meta.url).href;
 
 const count = (value: number) => value.toLocaleString("ru-RU");
+const duration = (minutes: number) => minutes < 60
+  ? `~${Math.max(1, Math.round(minutes))} мин`
+  : `~${(minutes / 60).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ч`;
 
 export function RouteSummary({ route, opened, toggle }: { route: FlipRouteDto; opened: boolean; toggle: () => void }) {
   const steps = route.steps;
@@ -14,14 +17,15 @@ export function RouteSummary({ route, opened, toggle }: { route: FlipRouteDto; o
       <span className="route-rank">#{route.index + 1}</span>
       {first && <CurrencyIcon name={first.give_name} icon={first.give_icon} />}
       {steps.map((step, index) => <span key={index} className="route-chain">
-        <span className="route-arrow">→</span><CurrencyIcon name={step.get_name} icon={step.get_icon} />
+        <ArrowRight className="route-arrow" size={16} aria-hidden="true" /><CurrencyIcon name={step.get_name} icon={step.get_icon} />
       </span>)}
     </span>
     <span className="route-metrics">
       <span className="route-amount" title="Начальная сумма">{count(route.spent)} <CurrencyIcon name={route.base_name} icon={first?.give_icon ?? null} /></span>
-      <span className="route-arrow">→</span>
+      <ArrowRight className="route-arrow" size={16} aria-hidden="true" />
       <span className="route-amount route-profit" title="Итоговая сумма">{count(route.final_amount)} <CurrencyIcon name={route.base_name} icon={first?.give_icon ?? null} /></span>
       <span className="route-margin">{route.margin_pct >= 0 ? "+" : ""}{route.margin_pct.toFixed(1)}%</span>
+      {route.est_minutes !== null && <span className="route-time" title="Ожидаемое время исполнения заявок по рыночному курсу">{duration(route.est_minutes)}</span>}
       <span className="route-gold"><img src={goldCoin} alt="Золото" />{route.total_gold === null
         ? "Нет ставок" : `${count(route.total_gold)}${route.gold_partial ? "+" : ""}`}</span>
     </span>
@@ -48,6 +52,8 @@ export function RouteDetails({ route, start }: { route: FlipRouteDto; start?: ()
       <span>{route.risk_label}{route.stability_checked > 0 &&
         ` · Прибыль в ${route.stability_profitable} из ${route.stability_checked} прошлых часов`}</span>
       {route.profit_per_10k_gold !== null && <span>Прибыль на 10 000 золота · {route.profit_per_10k_gold.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} {route.base_name}</span>}
+      {route.est_minutes !== null && <span>Время · {duration(route.est_minutes)}{route.profit_per_hour !== null &&
+        ` · ${route.profit_per_hour.toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ${route.base_name}/ч`}</span>}
     </div>
     {start && <button type="button" className="route-follow" onClick={start}>Следовать маршруту</button>}
   </div>;
@@ -87,13 +93,13 @@ export function FollowStep({ step, index, league, utc, complete, quote }: {
             <small>Отдать</small><span className="scanner-currency"><CurrencyIcon name={step.give_name} icon={step.give_icon} />
               <span>{count(step.paid)} × {step.give_name}</span></span>
           </button>
-          <span className="scanner-step-arrow">→</span>
+          <ArrowRight className="scanner-step-arrow" size={16} aria-hidden="true" />
           <button className="copy-currency" title="Скопировать количество" onClick={() => void copy("Получить", step.received)}>
             <small>Получить</small><span className="scanner-currency"><CurrencyIcon name={step.get_name} icon={step.get_icon} />
               <span>{count(step.received)} × {step.get_name}</span></span>
           </button>
         </div>
-        <div className="scanner-step-gold">Золото · {step.gold_cost === null ? "Нет ставки" : <strong>{count(step.gold_cost)}</strong>}</div>
+        <div className="scanner-step-gold">Золото · {step.gold_cost === null ? "Нет ставки" : <strong>{count(step.gold_cost)}</strong>}{step.est_minutes !== null && ` · исполнение ${duration(step.est_minutes)}`}</div>
       </div>
     </div>
     {step.break_even_received !== null && <small>Чтобы не уйти в минус, за {count(step.paid)} × {step.give_name} нужно получить хотя бы {count(step.break_even_received)} × {step.get_name}.</small>}

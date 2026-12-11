@@ -73,7 +73,7 @@ export function CurrencyPicker({ options, value, onChange }: {
         }
       }}>
         <summary ref={summary} aria-label={label}>{selected ? show(selected) : "Выберите валюту"}</summary>
-        <div className="currency-picker-panel">
+        <div className="dropdown-panel currency-picker-panel">
           <input ref={search} type="search" aria-label="Поиск валюты" placeholder="Поиск валюты"
             value={query} onChange={event => setQuery(event.target.value)} />
           <div className="currency-picker-options">

@@ -13,7 +13,8 @@ use crate::error::CoreError;
 use crate::sources::now_epoch;
 use crate::storage::{get_preference, save_preference};
 
-pub const ROUTE_VOLUME_SHARE: i64 = 50;
+/// Доля часового объёма пары, которую может забрать наша заявка примерно за час.
+pub const ROUTE_VOLUME_SHARE: i64 = 20;
 pub const ROUTE_CHECK_HOURS: i64 = 4;
 pub const CAPITAL_VARIATION: i64 = 15;
 pub const DEFAULT_ROUTE_LIMIT: usize = 15;
@@ -61,6 +62,7 @@ pub struct FlipStepDto {
     pub price_change_pct: Option<f64>,
     pub gold_cost: Option<i64>,
     pub break_even_received: Option<i64>,
+    pub est_minutes: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +81,8 @@ pub struct FlipRouteDto {
     pub stability_profitable: usize,
     pub stability_checked: usize,
     pub profit_per_10k_gold: Option<f64>,
+    pub est_minutes: Option<f64>,
+    pub profit_per_hour: Option<f64>,
     pub steps: Vec<FlipStepDto>,
 }
 
@@ -92,6 +96,7 @@ pub struct FlipResponse {
     pub base: String,
     pub blacklist: Vec<String>,
     pub routes: Vec<FlipRouteDto>,
+    pub recipes: Vec<crate::recipes::RecipeDto>,
 }
 
 #[derive(Debug, Clone)]
@@ -196,8 +201,10 @@ pub fn route_market_history(
         prices.insert((edge.seen, edge.give.clone(), edge.get.clone()), edge);
     }
 
-    let safety = rat(97, 100);
     let two = BigRational::from_integer(BigInt::from(2));
+    let base_discount = rat(1, 100);
+    let unknown_discount = rat(3, 100);
+    let max_vol_discount = rat(5, 100);
 
     for ((hour, give, get), latest) in &prices {
         if !history.contains_key(hour) {
@@ -205,7 +212,16 @@ pub fn route_market_history(
         }
         let previous = prices.get(&(hour - 3600, give.clone(), get.clone()));
         let change = previous.map(|prev| &latest.rate / &prev.rate - BigRational::one());
-        let mut safe_rate = &latest.rate * &safety;
+        // Скидка: базовая 1% + половина часового изменения курса (до 5%),
+        // без истории — консервативные 3%.
+        let discount = match &change {
+            Some(chg) => {
+                let abs_chg = if chg < &BigRational::zero() { -chg } else { chg.clone() };
+                &base_discount + (abs_chg / &two).min(max_vol_discount.clone())
+            }
+            None => unknown_discount.clone(),
+        };
+        let mut safe_rate = &latest.rate * (BigRational::one() - discount);
         if let Some(prev) = previous {
             if latest.rate > prev.rate {
                 let avg = (&latest.rate + &prev.rate) / &two;
@@ -351,6 +367,16 @@ pub fn break_even_step(steps: &[(Rate, i64, i64)]) -> (usize, i64, i64) {
         needed = (needed * denom + numer - BigInt::from(1)) / numer;
     }
     best
+}
+
+/// Ожидаемое время исполнения шага (в минутах) при заявке по рынку.
+pub fn step_minutes(edge: &Rate, paid: i64) -> Option<f64> {
+    let volume = edge.hourly_volume.filter(|v| *v > 0)?;
+    Some(paid as f64 * 60.0 * 100.0 / (volume as f64 * ROUTE_VOLUME_SHARE as f64))
+}
+
+pub fn route_minutes(steps: &[(Rate, i64, i64)]) -> Option<f64> {
+    steps.iter().map(|(e, paid, _)| step_minutes(e, *paid)).sum()
 }
 
 pub fn step_gold_costs(steps: &[(Rate, i64, i64)], gold_fees: &HashMap<String, i64>) -> Vec<Option<i64>> {
@@ -557,9 +583,16 @@ impl<'a> Solver<'a> {
                 let risk = route_risk_level(steps);
                 let refs: Vec<&Rate> = steps.iter().map(|(e, _, _)| e).collect();
                 let stability = self.stability_weight(&refs, *spent);
+                // Вес времени ≤ 1: быстрые маршруты выше (прибыль в час).
+                let minutes = route_minutes(steps).unwrap_or(120.0);
+                let time_weight = BigRational::new(
+                    BigInt::from(60),
+                    BigInt::from(60 + minutes.ceil() as i64),
+                );
                 let score = BigRational::from_integer(BigInt::from(profit))
                     * Self::risk_weight(risk)
-                    * stability;
+                    * stability
+                    * time_weight;
                 RankKey::Optimal {
                     neg_score: -score,
                     risk,
@@ -1011,9 +1044,10 @@ fn replay_at(
     let Some(hour) = price_hour else {
         return Ok(RouteReplay { price_hour, quotes: Vec::new(), failure: Some("missing") });
     };
-    let markets = market_rows(conn, league, hour, hour + 3600)?;
-    let rates = historical_rates(&markets).into_iter()
-        .map(|rate| ((rate.give.clone(), rate.get.clone()), rate)).collect();
+    let markets = market_rows(conn, league, hour - 3600, hour + 3600)?;
+    let rates = route_market_history(&markets, hour + 3600, 1)
+        .remove(&hour)
+        .unwrap_or_default();
     let (steps, failure) = replay_pairs(
         pairs.iter().map(|(give, get)| (give.as_str(), get.as_str())),
         amount, &rates, None, gold_fees_map(),
@@ -1041,13 +1075,18 @@ pub fn compute_flips_at(
             base: req.base.clone().unwrap_or_else(|| EXALTED_ORB.to_string()),
             blacklist: Vec::new(),
             routes: Vec::new(),
+            recipes: Vec::new(),
         });
     };
     let snapshot_end = price_hour + 3600;
-    let history_hours = ROUTE_CHECK_HOURS + 1;
+    let history_hours = ROUTE_CHECK_HOURS + 2;
     let cutoff = snapshot_end - history_hours * 3600;
     let markets = market_rows(conn, &req.league, cutoff, snapshot_end)?;
-    let history = route_market_history(&markets, snapshot_end, ROUTE_CHECK_HOURS);
+    let history = route_market_history(&markets, snapshot_end, ROUTE_CHECK_HOURS + 1);
+    let check_history = history.iter()
+        .filter(|(hour, _)| **hour != price_hour)
+        .map(|(hour, rates)| (*hour, rates.clone()))
+        .collect();
 
     let market_items: HashSet<String> = markets
         .iter()
@@ -1108,7 +1147,7 @@ pub fn compute_flips_at(
     let max_steps = req.max_steps.clamp(2, 5);
     let capital = req.capital.max(1);
     let history_ref = if req.sort_mode == SortMode::Optimal {
-        Some(&history)
+        Some(&check_history)
     } else {
         None
     };
@@ -1146,7 +1185,11 @@ pub fn compute_flips_at(
 
             let path_refs: Vec<&Rate> = steps.iter().map(|(e, _, _)| e).collect();
             let (stability_profitable, stability_checked) =
-                route_stability(&path_refs, spent, &history, req.gold_budget, gold_fees);
+                route_stability(&path_refs, spent, &check_history, req.gold_budget, gold_fees);
+            let est_minutes = route_minutes(&steps);
+            let profit_per_hour = est_minutes
+                .filter(|m| *m > 0.0)
+                .map(|m| profit as f64 * 60.0 / m.max(1.0));
 
             let costs = step_gold_costs(&steps, gold_fees);
             let known_gold: Vec<i64> = costs.iter().flatten().copied().collect();
@@ -1170,6 +1213,7 @@ pub fn compute_flips_at(
                 .enumerate()
                 .map(|(step_idx, (edge, paid, received))| {
                     let rate_f64 = edge.rate.to_f64().unwrap_or(0.0);
+                    let est = step_minutes(&edge, paid);
                     let price_change_pct = edge
                         .price_change
                         .as_ref()
@@ -1189,6 +1233,7 @@ pub fn compute_flips_at(
                         price_change_pct,
                         gold_cost: costs[step_idx],
                         break_even_received: (step_idx == be_index).then_some(be_received),
+                        est_minutes: est,
                     }
                 })
                 .collect();
@@ -1208,10 +1253,19 @@ pub fn compute_flips_at(
                 stability_profitable,
                 stability_checked,
                 profit_per_10k_gold,
+                est_minutes,
+                profit_per_hour,
                 steps: step_dtos,
             }
         })
         .collect();
+
+    let recipes = crate::recipes::compute_recipes(
+        &base,
+        history.get(&price_hour).unwrap_or(&HashMap::new()),
+        &check_history,
+        gold_fees,
+    );
 
     Ok(FlipResponse {
         league: req.league.clone(),
@@ -1222,6 +1276,7 @@ pub fn compute_flips_at(
         base,
         blacklist,
         routes,
+        recipes,
     })
 }
 
@@ -1380,7 +1435,7 @@ mod tests {
         assert!(!fallback.routes.is_empty());
         let replay = replay_at(&conn, "Standard", &pairs, 100, boundary).unwrap();
         assert_eq!(replay.price_hour, Some(older_hour));
-        assert_eq!(replay.quotes, [(100, 100)]);
+        assert_eq!(replay.quotes, [(100, 97)]);
 
         insert_pair(&conn, "Standard", last_hour, EXALTED_ORB, DIVINE_ORB, 1000, 100);
         let fresh = compute_flips_at(&conn, &request, boundary).unwrap();
@@ -1389,5 +1444,38 @@ mod tests {
         let replay = replay_at(&conn, "Standard", &pairs, 100, boundary).unwrap();
         assert_eq!(replay.price_hour, Some(last_hour));
         assert_eq!(replay.failure, Some("missing"));
+    }
+
+    #[test]
+    fn evaluates_simulacrum_recipe() {
+        let conn = open_in_memory().unwrap();
+        let boundary = 1_700_003_600_i64;
+        let shard = "Metadata/Items/Currency/CurrencyAfflictionShard";
+        let sim = "Metadata/Items/MapFragments/CurrencyAfflictionFragment";
+        for h in 1..=3 {
+            // 1 Exalted = 10 осколков; Симулякр = 50 Exalted → 300 осколков стоят 30, продаём за ~50.
+            insert_pair(&conn, "Standard", boundary - 3600 * h, EXALTED_ORB, shard, 10_000, 100_000);
+            insert_pair(&conn, "Standard", boundary - 3600 * h, sim, EXALTED_ORB, 100, 5_000);
+        }
+        let res = compute_flips_at(
+            &conn,
+            &FlipRequest {
+                league: "Standard".to_string(),
+                capital: 100,
+                base: Some(EXALTED_ORB.to_string()),
+                max_steps: 3,
+                sort_mode: SortMode::Profit,
+                gold_budget: None,
+                blacklist: Some(vec![]),
+            },
+            boundary,
+        )
+        .unwrap();
+        let r = res.recipes.iter().find(|r| r.id == "simulacrum").unwrap();
+        assert!(r.available);
+        assert!(r.profit.unwrap() > 15.0, "{r:?}");
+        assert!(r.stability_checked >= 1);
+        let core = res.recipes.iter().find(|r| r.id == "origin_core").unwrap();
+        assert!(!core.available);
     }
 }

@@ -86,6 +86,7 @@ export interface FlipStepDto {
   price_change_pct: number | null;
   gold_cost: number | null;
   break_even_received: number | null;
+  est_minutes: number | null;
 }
 
 export interface FlipRouteDto {
@@ -103,6 +104,8 @@ export interface FlipRouteDto {
   stability_profitable: number;
   stability_checked: number;
   profit_per_10k_gold: number | null;
+  est_minutes: number | null;
+  profit_per_hour: number | null;
   steps: FlipStepDto[];
 }
 
@@ -115,6 +118,39 @@ export interface FlipResponse {
   base: string;
   blacklist: string[];
   routes: FlipRouteDto[];
+  recipes: RecipeDto[];
+}
+
+export interface RecipeItemDto {
+  id: string;
+  name: string;
+  icon: string | null;
+  qty: number;
+  value: number | null;
+  via: string | null;
+}
+
+export interface RecipeDto {
+  id: string;
+  name: string;
+  icon: string | null;
+  note: string;
+  currency_id: string;
+  currency_name: string;
+  currency_icon: string | null;
+  inputs: RecipeItemDto[];
+  output: RecipeItemDto;
+  available: boolean;
+  cost: number | null;
+  revenue: number | null;
+  profit: number | null;
+  margin_pct: number | null;
+  gold_per_craft: number | null;
+  max_crafts_per_hour: number | null;
+  minutes_per_craft: number | null;
+  profit_per_hour: number | null;
+  stability_profitable: number;
+  stability_checked: number;
 }
 
 declare global {
@@ -219,6 +255,7 @@ export async function getFlipRoutes(request: FlipRequest): Promise<FlipResponse>
       base: request.base ?? "Metadata/Items/Currency/CurrencyAddModToRare",
       blacklist: request.blacklist ?? [],
       routes: [],
+      recipes: [],
     };
   }
   return invoke<FlipResponse>("get_flip_routes", { request });
