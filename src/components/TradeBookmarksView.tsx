@@ -54,7 +54,7 @@ export function TradeBookmarksView({ league, canTrade, active }: {
   const ready = canTrade && validLevel && result?.key === request ? result : null;
   const visible = rows.filter(row =>
     (!category || row.group.id === category) && (mode !== "socketed" || row.group.sockets) &&
-    searchKey([row.title, row.base?.[1], row.group.name].filter(Boolean).join(" ")).includes(query));
+    searchKey([row.title, row.base?.[1], row.group.name, row.base?.[3]].filter(Boolean).join(" ")).includes(query));
 
   return <section className="ported-screen">
     <p>Готовые поиски баз для лиги <strong>{league}</strong>.</p>
@@ -69,7 +69,7 @@ export function TradeBookmarksView({ league, canTrade, active }: {
       </select></label>
       <label>Мин. уровень предмета<input type="number" min={1} max={100} value={minimum}
         onChange={event => setMinimum(event.target.value)} /></label>
-      <label>Поиск по базам<input type="search" value={search} placeholder="Название на русском или английском"
+      <label>Поиск по базам<input type="search" value={search} placeholder="Название или свойство базы"
         onChange={event => setSearch(event.target.value)} /></label>
     </div>
     <fieldset className="bookmark-category-filter">
@@ -101,6 +101,7 @@ export function TradeBookmarksView({ league, canTrade, active }: {
               {row.base && <small>{row.base[1]} · {row.group.name}</small>}
             </div>
           </div>
+          {row.base && <p className="bookmark-description">{row.base[3]}</p>}
           {links && <div className="bookmark-languages">
             <a href={links[0]} aria-label={`Русский трейд · ${row.title}`} target="_blank" rel="noreferrer">RU</a>
             <a href={links[1]} aria-label={`Английский трейд · ${row.title}`} target="_blank" rel="noreferrer">EN</a>

@@ -110,14 +110,20 @@
 .bookmark-category-options input:focus-visible + span { outline: 2px solid var(--scanner-accent); outline-offset: 2px; }
 .bookmark-results { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
 .bookmark-results li {
-  display: flex; justify-content: space-between; align-items: center; gap: .75rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: .75rem;
   padding: .65rem .8rem; border: 1px solid var(--scanner-border); border-radius: .65rem;
   background: var(--scanner-surface);
 }
 .bookmark-results small { display: block; color: var(--scanner-muted); }
 .bookmark-base { display: flex; align-items: center; gap: .7rem; min-width: 0; }
 .bookmark-base-icon { width: 2.5rem; height: 2.5rem; flex: none; object-fit: contain; }
-.bookmark-languages { display: flex; gap: .35rem; flex-shrink: 0; }
+.bookmark-description { margin: 0; color: var(--scanner-muted); font-size: .9rem; }
+.bookmark-languages { grid-column: 3; display: flex; gap: .35rem; }
+@container (max-width: 36rem) {
+  .bookmark-results li { grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .65rem; }
+  .bookmark-description { grid-column: 1 / -1; grid-row: 2; padding-inline-start: 3.2rem; }
+  .bookmark-languages { grid-column: 2; grid-row: 1; }
+}
 .bookmark-languages a {
   display: grid; place-items: center; min-width: 2.65rem; min-height: 2.25rem;
   border: 1px solid var(--scanner-border); border-radius: .4rem; color: var(--scanner-accent);
