@@ -91,6 +91,25 @@
 .features-list strong { font-size: 1rem; }
 .features-list p { margin: .25rem 0 0; color: var(--scanner-muted); font-size: .9rem; }
 .features-list svg { flex: none; color: var(--scanner-accent); }
+.bookmark-filters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end; gap: .75rem;
+}
+.bookmark-results { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
+.bookmark-results li {
+  display: flex; justify-content: space-between; align-items: center; gap: .75rem;
+  padding: .65rem .8rem; border: 1px solid var(--scanner-border); border-radius: .65rem;
+  background: var(--scanner-surface);
+}
+.bookmark-results small { display: block; color: var(--scanner-muted); }
+.bookmark-languages { display: flex; gap: .35rem; flex-shrink: 0; }
+.bookmark-languages a {
+  display: grid; place-items: center; min-width: 2.65rem; min-height: 2.25rem;
+  border: 1px solid var(--scanner-border); border-radius: .4rem; color: var(--scanner-accent);
+  font-weight: 700; text-decoration: none;
+}
+.bookmark-languages a:is(:hover, :focus-visible) { border-color: var(--scanner-accent); }
+.trade-bookmarks > small a { text-decoration: underline; }
 .ported-market-filters { display: grid; grid-template-columns: 2fr 2fr 1fr; align-items: end; gap: 1rem; }
 .ported-market-filters .ported-check { display: flex; align-items: center; min-height: 2.5rem; }
 @container (max-width: 44rem) {

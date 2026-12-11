@@ -1,7 +1,7 @@
 import { AppUpdates } from "./components/AppUpdates";
 import { MarketView } from "./components/MarketView";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, BarChart3, Hammer, ChevronsLeft, ChevronsRight, Compass, RefreshCw, Settings, X } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Bookmark, Hammer, ChevronsLeft, ChevronsRight, Compass, RefreshCw, Settings, X } from "lucide-react";
 import { FeaturesView } from "./components/FeaturesView";
 import { FlipView } from "./components/FlipView";
 import { SettingsView } from "./components/SettingsView";
@@ -21,12 +21,13 @@ import {
 } from "./lib/tauri";
 
 const CraftView = lazy(() => import("./components/CraftView").then(module => ({ default: module.CraftView })));
+const TradeBookmarksView = lazy(() => import("./components/TradeBookmarksView").then(module => ({ default: module.TradeBookmarksView })));
 
 const poedirectorIcon = new URL("./assets/poedirector-icon.png", import.meta.url).href;
 const LEAGUE_REFRESH_MS = 15 * 60 * 1000;
 const REFERENCE_REFRESH_MS = 3 * 60 * 60 * 1000;
 
-type SectionId = "flip" | "market" | "craft" | "features" | "settings";
+type SectionId = "flip" | "market" | "craft" | "bookmarks" | "features" | "settings";
 
 interface NavItem {
   id: SectionId;
@@ -52,6 +53,11 @@ const SECTIONS: NavItem[] = [
     id: "craft",
     label: "Калькулятор крафта",
     icon: Hammer,
+  },
+  {
+    id: "bookmarks",
+    label: "Закладки трейда",
+    icon: Bookmark,
   },
   {
     id: "features",
@@ -348,6 +354,11 @@ export default function App() {
             <Suspense fallback={<p role="status">Загрузка калькулятора…</p>}>
               <CraftView league={effectiveLeague} refreshNonce={refreshNonce} referenceRevision={referenceRevision}
                 active={activeSection === "craft"} />
+            </Suspense>
+          </div>}
+          {visited.has("bookmarks") && <div id="bookmarks" hidden={activeSection !== "bookmarks"}>
+            <Suspense fallback={<p role="status">Загрузка закладок…</p>}>
+              <TradeBookmarksView league={effectiveLeague} canTrade={hasLiveEconomy} active={activeSection === "bookmarks"} />
             </Suspense>
           </div>}
           {activeSection === "features" && <FeaturesView onNavigate={handleSelectSection} />}

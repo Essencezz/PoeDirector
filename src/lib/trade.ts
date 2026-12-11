@@ -178,9 +178,14 @@ export async function makeTradeUrl(league: string, category: string, baseInput: 
     } } },
     ...(type ? { type } : {}), ...(name ? { name } : {}),
   };
+  return makeTradeSearchLink(league, query);
+}
+
+export async function makeTradeSearchLink(league: string, query: object, language: "ru" | "en" = "ru") {
   const compressed = new Blob([JSON.stringify(query)]).stream().pipeThrough(new CompressionStream("gzip"));
   const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
   const code = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(""))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return `https://ru.pathofexile.com/trade2/search/poe2/${encodeURIComponent(league)}/${code}`;
+  const host = language === "ru" ? "ru.pathofexile.com" : "www.pathofexile.com";
+  return `https://${host}/trade2/search/poe2/${encodeURIComponent(league)}/${code}`;
 }
