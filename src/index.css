@@ -95,6 +95,19 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: end; gap: .75rem;
 }
+.bookmark-category-filter { min-width: 0; margin: 0; padding: 0; border: 0; }
+.bookmark-category-filter legend { margin-bottom: .4rem; font-size: .875rem; }
+.bookmark-category-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.bookmark-category-options label { position: relative; }
+.bookmark-category-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.bookmark-category-options span {
+  display: flex; align-items: center; gap: .4rem; min-height: 2.25rem; padding: .2rem .55rem;
+  border: 1px solid var(--scanner-border); border-radius: .45rem;
+  background: var(--scanner-surface); cursor: pointer;
+}
+.bookmark-category-options img { width: 1.5rem; height: 1.5rem; object-fit: contain; }
+.bookmark-category-options input:checked + span { border-color: var(--scanner-accent); background: var(--theme-tint,#1e2f46); }
+.bookmark-category-options input:focus-visible + span { outline: 2px solid var(--scanner-accent); outline-offset: 2px; }
 .bookmark-results { display: grid; gap: .4rem; list-style: none; margin: 0; padding: 0; }
 .bookmark-results li {
   display: flex; justify-content: space-between; align-items: center; gap: .75rem;

@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
+import { LayoutGrid } from "lucide-react";
 import { bookmarkCategories, bookmarkModes, bookmarkTradeLink, type BookmarkMode } from "../lib/tradeBookmarks";
 
 const rows = bookmarkCategories.flatMap(group => [
   { key: group.id, group, title: `Все базы · ${group.name}`, base: undefined },
   ...group.bases.map(base => ({ key: `${group.id}:${base[1]}`, group, title: base[0], base })),
 ]);
+
+function itemIcon(path: string) {
+  return `https://cdn.poe2db.tw/image/Art/2DItems/${path}.webp`;
+}
+
+function categoryIcon(group: typeof bookmarkCategories[number]) {
+  return itemIcon("iconPath" in group ? group.iconPath : group.bases[0][2]);
+}
 
 function searchKey(value: string) {
   return value.toLocaleLowerCase("ru-RU").replaceAll("ё", "е").trim();
@@ -58,15 +67,24 @@ export function TradeBookmarksView({ league, canTrade, active }: {
       }}>
         {bookmarkModes.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}
       </select></label>
-      <label>Категория<select value={category} onChange={event => setCategory(event.target.value)}>
-        <option value="">Все категории</option>
-        {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
-      </select></label>
       <label>Мин. уровень предмета<input type="number" min={1} max={100} value={minimum}
         onChange={event => setMinimum(event.target.value)} /></label>
       <label>Поиск по базам<input type="search" value={search} placeholder="Название на русском или английском"
         onChange={event => setSearch(event.target.value)} /></label>
     </div>
+    <fieldset className="bookmark-category-filter">
+      <legend>Категория</legend>
+      <div className="bookmark-category-options">
+        <label>
+          <input type="radio" name="bookmark-category" checked={!category} onChange={() => setCategory("")} />
+          <span><LayoutGrid size={18} aria-hidden="true" />Все категории</span>
+        </label>
+        {groups.map(group => <label key={group.id}>
+          <input type="radio" name="bookmark-category" checked={category === group.id} onChange={() => setCategory(group.id)} />
+          <span><img src={categoryIcon(group)} alt="" width={24} height={24} />{group.name}</span>
+        </label>)}
+      </div>
+    </fieldset>
     {!validLevel && <p role="status">Укажи целый уровень предмета от 1 до 100.</p>}
     {ready?.error && <p role="alert">{ready.error}</p>}
     {canTrade && validLevel && !ready && <p role="status">Готовлю ссылки…</p>}
@@ -76,9 +94,8 @@ export function TradeBookmarksView({ league, canTrade, active }: {
         const links = ready?.links.get(row.key);
         return <li key={row.key}>
           <div className="bookmark-base">
-            {row.base && <img className="bookmark-base-icon"
-              src={`https://cdn.poe2db.tw/image/Art/2DItems/${row.base[2]}.webp`}
-              alt="" width={40} height={40} loading="lazy" decoding="async" />}
+            <img className="bookmark-base-icon" src={row.base ? itemIcon(row.base[2]) : categoryIcon(row.group)}
+              alt="" width={40} height={40} loading="lazy" decoding="async" />
             <div>
               <strong>{row.title}</strong>
               {row.base && <small>{row.base[1]} · {row.group.name}</small>}

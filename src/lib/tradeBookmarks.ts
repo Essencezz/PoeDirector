@@ -5,8 +5,10 @@ type BookmarkCategory = {
   id: string;
   name: string;
   sockets: boolean;
-  bases: readonly TradeBase[];
-};
+} & (
+  | { bases: readonly [TradeBase, ...TradeBase[]] }
+  | { bases: readonly []; iconPath: string }
+);
 
 export const bookmarkCategories: readonly BookmarkCategory[] = [
   { id: "accessory.ring", name: "Кольца", sockets: false, bases: [
@@ -48,7 +50,7 @@ export const bookmarkCategories: readonly BookmarkCategory[] = [
     ["Сандалии хранителя песков", "Sandsworn Sandals", "Armours/Boots/Basetypes/BootsInt05"],
     ["Сапоги из кожи рептилии", "Drakeskin Boots", "Armours/Boots/Basetypes/BootsDex06"],
   ] },
-  { id: "armour.shield", name: "Щиты", sockets: false, bases: [] },
+  { id: "armour.shield", name: "Щиты", sockets: false, bases: [], iconPath: "Offhand/Shields/Tower08" },
   { id: "armour.focus", name: "Фокусы", sockets: false, bases: [["Фокус Тасалио", "Tasalian Focus", "Offhand/Foci/Basetypes/Focus10"]] },
   { id: "weapon.bow", name: "Луки", sockets: true, bases: [["Двойной лук", "Gemini Bow", "Weapons/TwoHandWeapons/Bows/Basetypes/Bow06"],
     ["Лук изничтожителя", "Obliterator Bow", "Weapons/TwoHandWeapons/Bows/Basetypes/Bow09"]] },
