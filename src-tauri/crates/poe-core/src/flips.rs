@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, ToPrimitive, Zero};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -943,6 +943,27 @@ pub fn load_flip_blacklist(conn: &Connection, league: &str) -> Result<Vec<String
     Ok(parsed)
 }
 
+const FLIP_FAVORITES_KEY: &str = "flip_currency_favorites";
+
+pub fn load_flip_favorites(conn: &Connection) -> Result<Vec<String>, CoreError> {
+    let raw = get_preference(conn, FLIP_FAVORITES_KEY, "[]")?;
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+pub fn set_flip_favorite(
+    conn: &mut Connection, currency: &str, favorite: bool,
+) -> Result<Vec<String>, CoreError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut favorites = load_flip_favorites(&tx)?;
+    favorites.retain(|id| id != currency);
+    if favorite {
+        favorites.push(currency.to_owned());
+    }
+    save_preference(&tx, FLIP_FAVORITES_KEY, &serde_json::to_string(&favorites)?)?;
+    tx.commit()?;
+    Ok(favorites)
+}
+
 const RISK_LABELS: [&str; 4] = [
     "Низкий риск",
     "Умеренный риск",
@@ -1212,6 +1233,20 @@ mod tests {
     use serde_json::json;
 
     const CHAOS_ORB: &str = "Metadata/Items/Currency/CurrencyRerollRare";
+
+    #[test]
+    fn saves_and_removes_flip_favorites_independently_of_market_favorites() {
+        let mut conn = open_in_memory().unwrap();
+        let market_key = crate::market::FAVORITES_KEY;
+        save_preference(&conn, market_key, r#"["market-item"]"#).unwrap();
+        assert!(load_flip_favorites(&conn).unwrap().is_empty());
+        set_flip_favorite(&mut conn, EXALTED_ORB, true).unwrap();
+        set_flip_favorite(&mut conn, EXALTED_ORB, true).unwrap();
+        set_flip_favorite(&mut conn, DIVINE_ORB, true).unwrap();
+        assert_eq!(load_flip_favorites(&conn).unwrap(), [EXALTED_ORB, DIVINE_ORB]);
+        assert_eq!(set_flip_favorite(&mut conn, EXALTED_ORB, false).unwrap(), [DIVINE_ORB]);
+        assert_eq!(get_preference(&conn, market_key, "[]").unwrap(), r#"["market-item"]"#);
+    }
 
     fn insert_pair(
         conn: &Connection,

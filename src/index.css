@@ -144,7 +144,9 @@
 .trade-options button { display: block; width: 100%; text-align: left; border: 0; }
 .trade-options button:hover, .trade-options button:focus-visible { background: var(--theme-control,#252932); }
 .currency-picker { font-size: .875rem; }
-.currency-picker > div { margin-bottom: .35rem; }
+.currency-picker-label { margin-bottom: .35rem; }
+.currency-picker-control { display: flex; align-items: flex-start; gap: .35rem; }
+.currency-picker-control details { flex: 1; min-width: 0; }
 .currency-picker summary, .currency-picker-panel { background: var(--theme-control,#252932); border: 1px solid var(--theme-edge,#494d57); border-radius: .5rem; padding: .4rem .6rem; }
 .currency-picker summary { display: flex; align-items: center; gap: .45rem; min-height: 2.5rem; cursor: pointer; list-style: none; }
 .currency-picker summary::-webkit-details-marker { display: none; }
@@ -152,8 +154,13 @@
 .currency-picker-panel { margin-top: .3rem; }
 .currency-picker-panel input { min-height: 2.5rem; width: 100%; padding: .35rem .6rem; background: var(--theme-control,#15171d); border-radius: .35rem; }
 .currency-picker-options { max-height: 16rem; overflow-y: auto; margin-top: .35rem; }
-.currency-picker-options button { display: flex; align-items: center; width: 100%; gap: .45rem; padding: .3rem .4rem; text-align: left; cursor: pointer; }
-.currency-picker-options button:is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--theme-control,#15171d); }
+.currency-picker-option { display: flex; align-items: center; }
+.currency-picker-choice { display: flex; align-items: center; flex: 1; min-width: 0; gap: .45rem; padding: .3rem .4rem; text-align: left; cursor: pointer; }
+.currency-picker-choice:is(:hover, :focus-visible, [aria-pressed="true"]) { background: var(--theme-control,#15171d); }
+.currency-picker-star { flex: none; display: grid; place-items: center; width: 2rem; min-height: 2rem; border-radius: .4rem; color: var(--scanner-muted); cursor: pointer; }
+.currency-picker-control > .currency-picker-star { width: 2.5rem; min-height: 2.5rem; border: 1px solid var(--theme-edge,#494d57); background: var(--theme-control,#252932); }
+.currency-picker-star:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--scanner-accent); }
+.currency-picker-star:disabled { opacity: .5; cursor: default; }
 .currency-picker img { width: 1.65rem; height: 1.65rem; object-fit: contain; flex-shrink: 0; }
 .craft-outcome-table { max-height: 20rem; overflow: auto; }
 .craft-outcome-table th { position: sticky; top: 0; background: var(--scanner-surface); }

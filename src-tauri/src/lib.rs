@@ -176,6 +176,28 @@ async fn save_market_favorites(
 }
 
 #[tauri::command]
+async fn get_flip_favorites(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let db_path = state.db_path.clone();
+    background(move || {
+        let conn = open_db(&db_path).map_err(|e| e.to_string())?;
+        poe_core::flips::load_flip_favorites(&conn).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_flip_favorite(
+    state: State<'_, AppState>, currency: String, favorite: bool,
+) -> Result<Vec<String>, String> {
+    let db_path = state.db_path.clone();
+    background(move || {
+        let mut conn = open_db(&db_path).map_err(|e| e.to_string())?;
+        poe_core::flips::set_flip_favorite(&mut conn, &currency, favorite).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn parse_craft_item(
     text: String,
 ) -> Result<
@@ -326,6 +348,8 @@ pub fn run() {
             get_market_status,
             get_market_history,
             save_market_favorites,
+            get_flip_favorites,
+            set_flip_favorite,
             parse_craft_item,
             get_craft_actions,
             get_trade_catalog,

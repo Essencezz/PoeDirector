@@ -231,6 +231,19 @@ export async function saveFlipBlacklist(league: string, blacklist: string[]): Pr
   return invoke<void>("save_flip_blacklist", { league, blacklist });
 }
 
+let previewFlipFavorites: string[] = [];
+
+export async function getFlipFavorites(): Promise<string[]> {
+  return isTauriRuntime() ? invoke("get_flip_favorites") : previewFlipFavorites;
+}
+
+export async function setFlipFavorite(currency: string, favorite: boolean): Promise<string[]> {
+  if (isTauriRuntime()) return invoke("set_flip_favorite", { currency, favorite });
+  previewFlipFavorites = previewFlipFavorites.filter(id => id !== currency);
+  if (favorite) previewFlipFavorites.push(currency);
+  return previewFlipFavorites;
+}
+
 export interface MarketCurrency {
   id: string;
   name: string;
